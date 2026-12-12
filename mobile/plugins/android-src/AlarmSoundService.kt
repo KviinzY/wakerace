@@ -17,8 +17,15 @@ class AlarmSoundService : Service() {
     private var mediaPlayer: MediaPlayer? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val alarmId = intent?.getStringExtra("alarmId")
         val title = intent?.getStringExtra("title") ?: "WakeRace Alarm"
         val ringtoneUriExtra = intent?.getStringExtra("ringtoneUri")
+        if (!alarmId.isNullOrBlank()) {
+            getSharedPreferences("wakerace_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("pending_alarm_id", alarmId)
+                .apply()
+        }
         val channelId = "wakerace_alarm_channel"
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
@@ -27,6 +34,9 @@ class AlarmSoundService : Service() {
         }
         val launch = packageManager.getLaunchIntentForPackage(packageName)?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            if (!alarmId.isNullOrBlank()) {
+                putExtra("alarmId", alarmId)
+            }
         }
         val pi = PendingIntent.getActivity(this, 1001, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notif = NotificationCompat.Builder(this, channelId)

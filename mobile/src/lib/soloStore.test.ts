@@ -2,10 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   applySoloRaceOutcome,
   buildLocalSoloRace,
+  buildQuickChallengeAlarm,
+  createDefaultDailyDropsConfig,
   createDefaultSoloProfile,
+  ensureScheduledDailyDrops,
+  generateDropsForDate,
+  loadDefaultRingtone,
   loadSoloAlarms,
   loadSoloPunishments,
   redeemSoloPunishment,
+  saveDefaultRingtone,
   saveSoloAlarms,
   SOLO_ROOM_ID,
 } from './soloStore';
@@ -120,5 +126,68 @@ describe('soloStore offline single-player engine', () => {
     const remaining = await redeemSoloPunishment(newPunishments[0].id);
     expect(remaining).toHaveLength(1);
     expect(remaining[0].config.type).toBe('app_block');
+  });
+
+  it('generates randomized daily drops inside time window, spacing, and active days', () => {
+    const cfg = {
+      ...createDefaultDailyDropsConfig(),
+      enabled: true,
+      drops_per_day: 3,
+      window_start_hour: 10,
+      window_end_hour: 21,
+      active_days: [0, 1, 2, 3, 4, 5, 6],
+      mode: 'random_one' as const,
+    };
+    const date = new Date(2026, 11, 13, 8, 0, 0); // Sunday
+    const drops = generateDropsForDate(cfg, date, 60, () => 0.42);
+    expect(drops).toHaveLength(3);
+    for (let i = 0; i < drops.length; i++) {
+      expect(drops[i].hour).toBeGreaterThanOrEqual(10);
+      expect(drops[i].hour).toBeLessThan(21);
+      expect(drops[i].missions).toHaveLength(1);
+      if (i > 0) {
+        const diffMins = (drops[i].trigger_at_ms - drops[i - 1].trigger_at_ms) / 60_000;
+        expect(diffMins).toBeGreaterThanOrEqual(60);
+      }
+    }
+
+    const skippedDay = generateDropsForDate({ ...cfg, active_days: [1, 2, 3] }, date);
+    expect(skippedDay).toHaveLength(0);
+
+    const allMode = generateDropsForDate({ ...cfg, mode: 'all_missions' }, date);
+    expect(allMode[0].missions).toHaveLength(cfg.missions.length);
+  });
+
+  it('ensures, rerolls, and disables scheduled daily drops cleanly', async () => {
+    const cfg = {
+      ...createDefaultDailyDropsConfig(),
+      enabled: true,
+      drops_per_day: 2,
+      window_start_hour: 12,
+      window_end_hour: 22,
+    };
+    const now = new Date(2026, 11, 13, 9, 0, 0);
+    const first = await ensureScheduledDailyDrops(cfg, now, true);
+    expect(first.drops.length).toBeGreaterThanOrEqual(2);
+
+    const rerolled = await ensureScheduledDailyDrops({ ...cfg, drops_per_day: 1 }, now, true);
+    expect(rerolled.cancelledIds.length).toBeGreaterThan(0);
+
+    const disabled = await ensureScheduledDailyDrops({ ...cfg, enabled: false }, now);
+    expect(disabled.drops).toHaveLength(0);
+    expect(disabled.cancelledIds.length).toBeGreaterThan(0);
+  });
+
+  it('persists default ringtone preference and builds manual quick challenge alarms', async () => {
+    await saveDefaultRingtone({ uri: 'content://alarm/custom', title: 'Bixby Custom' });
+    const pref = await loadDefaultRingtone();
+    expect(pref?.title).toBe('Bixby Custom');
+
+    const quick = buildQuickChallengeAlarm(
+      [{ id: 'q1', config: { type: 'pose_exercise', exercise: 'pushups', target: 15 } }],
+      []
+    );
+    expect(quick.is_local_solo).toBe(true);
+    expect(quick.missions[0].config.type).toBe('pose_exercise');
   });
 });

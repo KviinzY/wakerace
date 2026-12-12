@@ -113,6 +113,52 @@ export async function cancelAlarm(alarmId: string): Promise<boolean> {
   }
 }
 
+export async function scheduleOneShotAlarm(
+  alarmId: string,
+  title: string,
+  triggerAtMs: number,
+  ringtoneUri?: string | null
+): Promise<boolean> {
+  try {
+    if (triggerAtMs <= Date.now()) return false;
+    if (Platform.OS === 'android' && AndroidBlocker?.scheduleOneShotAlarm) {
+      return Boolean(
+        await AndroidBlocker.scheduleOneShotAlarm(
+          alarmId,
+          title,
+          triggerAtMs,
+          ringtoneUri ?? null
+        )
+      );
+    }
+    const seconds = Math.max(1, Math.round((triggerAtMs - Date.now()) / 1000));
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title,
+        body: 'Random Daily Challenge is live — complete it before the deadline!',
+        sound: true,
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+        seconds,
+      },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function consumePendingAlarmId(): Promise<string | null> {
+  try {
+    if (Platform.OS === 'android' && AndroidBlocker?.consumePendingAlarmId) {
+      const id = await AndroidBlocker.consumePendingAlarmId();
+      return typeof id === 'string' && id.trim().length > 0 ? id : null;
+    }
+  } catch {}
+  return null;
+}
+
 export async function startAlarmRinging(
   title: string,
   ringtoneUri?: string | null

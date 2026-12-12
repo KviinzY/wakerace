@@ -20,32 +20,45 @@ import { AppUpdateInfo, checkForAppUpdate } from './src/lib/autoUpdater';
 import { WakeRaceSocket } from './src/lib/ws';
 import {
   cancelAlarm,
+  consumePendingAlarmId,
   downloadAndInstallUpdate,
   getPermissionsStatus,
   scheduleAlarm,
+  scheduleOneShotAlarm,
   startAppBlock,
   stopAlarmRinging,
   stopAppBlock,
 } from './src/lib/nativeBlocker';
 import {
   applySoloRaceOutcome,
+  buildAlarmFromDailyDrop,
   buildLocalSoloRace,
+  buildQuickChallengeAlarm,
+  createDefaultDailyDropsConfig,
+  ensureScheduledDailyDrops,
   loadAppMode,
+  loadDailyDropsConfig,
   loadSoloAlarms,
   loadSoloProfile,
   loadSoloPunishments,
+  markDailyDropTriggered,
   redeemSoloPunishment,
   saveAppMode,
+  saveDailyDropsConfig,
   saveSoloAlarms,
   saveSoloProfile,
   SOLO_ROOM_ID,
 } from './src/lib/soloStore';
 import {
   ActivePunishment,
+  DailyDropsConfig,
+  MissionStep,
   newUuid,
   PhotoProofSubmission,
+  PunishmentConfig,
   RaceSummary,
   RoomSummary,
+  ScheduledDailyDrop,
   SharedAlarm,
   UserProfile,
 } from './src/lib/types';
@@ -75,6 +88,10 @@ function WakeRaceShell() {
   const [soloUser, setSoloUser] = useState<UserProfile | null>(null);
   const [soloAlarms, setSoloAlarms] = useState<SharedAlarm[]>([]);
   const [soloPunishments, setSoloPunishments] = useState<ActivePunishment[]>([]);
+  const [dailyConfig, setDailyConfig] = useState<DailyDropsConfig>(() =>
+    createDefaultDailyDropsConfig()
+  );
+  const [scheduledDrops, setScheduledDrops] = useState<ScheduledDailyDrop[]>([]);
   const [showSoloBuilder, setShowSoloBuilder] = useState(false);
   const [showOnlineSoloView, setShowOnlineSoloView] = useState(false);
   const [tab, setTab] = useState<'home' | 'rooms' | 'penalties' | 'settings'>('home');
@@ -116,20 +133,42 @@ function WakeRaceShell() {
     }
   };
 
+  const syncDailyDropSchedule = async (cfg: DailyDropsConfig, forceReroll = false) => {
+    const { drops, cancelledIds } = await ensureScheduledDailyDrops(cfg, new Date(), forceReroll);
+    setScheduledDrops(drops);
+    for (const oldId of cancelledIds) {
+      await cancelAlarm(oldId).catch(() => {});
+    }
+    const nowMs = Date.now();
+    for (const drop of drops) {
+      if (!drop.triggered && drop.trigger_at_ms > nowMs) {
+        await scheduleOneShotAlarm(
+          drop.id,
+          'WakeRace Daily Challenge',
+          drop.trigger_at_ms,
+          cfg.system_ringtone_uri
+        ).catch(() => {});
+      }
+    }
+  };
+
   const refreshSoloState = async () => {
-    const [sp, sa, spuns] = await Promise.all([
+    const [sp, sa, spuns, dcfg] = await Promise.all([
       loadSoloProfile(),
       loadSoloAlarms(),
       loadSoloPunishments(),
+      loadDailyDropsConfig(),
     ]);
     setSoloUser(sp);
     setSoloAlarms(sa);
     setSoloPunishments(spuns);
+    setDailyConfig(dcfg);
     for (const a of sa) {
       if (a.enabled) {
         scheduleAlarm(a.id, a.title, a.hour, a.minute, a.system_ringtone_uri).catch(() => {});
       }
     }
+    await syncDailyDropSchedule(dcfg, false);
     await engageNativePunishments(spuns);
   };
 
@@ -251,19 +290,71 @@ function WakeRaceShell() {
     return () => sock.close();
   }, [token, serverUrl]);
 
-  // Real-time alarm clock watcher: fires both offline Solo alarms & online SharedAlarms at HH:MM
+  // Real-time alarm & daily-drop watcher + notification launch handler
   const combinedAlarms = useMemo(() => [...soloAlarms, ...allAlarms], [soloAlarms, allAlarms]);
   const activeProfile = appMode === 'online' ? (user ?? soloUser) : soloUser;
 
   useEffect(() => {
-    if (appMode === 'auth' || !activeProfile || combinedAlarms.length === 0) return;
+    if (Platform.OS !== 'android' || !activeProfile || appMode === 'auth') return;
+
+    const checkPendingNotification = async () => {
+      if (ringingState || liveRaceState) return;
+      const pendingId = await consumePendingAlarmId();
+      if (!pendingId) return;
+
+      const matchedDrop = scheduledDrops.find((d) => d.id === pendingId);
+      if (matchedDrop) {
+        await markDailyDropTriggered(matchedDrop.id).then(setScheduledDrops).catch(() => {});
+        const alarm = buildAlarmFromDailyDrop(matchedDrop, dailyConfig);
+        const race = buildLocalSoloRace(alarm, activeProfile);
+        setRingingState({ race, alarm });
+        return;
+      }
+
+      const matchedAlarm = combinedAlarms.find((a) => a.id === pendingId);
+      if (matchedAlarm) {
+        if (matchedAlarm.is_local_solo || matchedAlarm.room_id === SOLO_ROOM_ID) {
+          const race = buildLocalSoloRace(matchedAlarm, activeProfile);
+          setRingingState({ race, alarm: matchedAlarm });
+        } else if (token) {
+          try {
+            const race = await api.startRace(matchedAlarm.room_id, matchedAlarm.id);
+            setRingingState({ race, alarm: matchedAlarm });
+          } catch {}
+        }
+      }
+    };
+
+    void checkPendingNotification();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void checkPendingNotification();
+    });
+    return () => sub.remove();
+  }, [appMode, activeProfile, combinedAlarms, scheduledDrops, dailyConfig, token, ringingState, liveRaceState]);
+
+  useEffect(() => {
+    if (appMode === 'auth' || !activeProfile) return;
 
     const tick = async () => {
       if (ringingState || liveRaceState) return;
       const now = new Date();
+      const nowMs = now.getTime();
       const hh = now.getHours();
       const mm = now.getMinutes();
       const dayKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}-${hh}:${mm}`;
+
+      if (dailyConfig.enabled) {
+        for (const drop of scheduledDrops) {
+          if (!drop.triggered && nowMs >= drop.trigger_at_ms && nowMs - drop.trigger_at_ms < 600_000) {
+            const nextDrops = await markDailyDropTriggered(drop.id);
+            setScheduledDrops(nextDrops);
+            const dropAlarm = buildAlarmFromDailyDrop(drop, dailyConfig);
+            const race = buildLocalSoloRace(dropAlarm, activeProfile);
+            setRingingState({ race, alarm: dropAlarm });
+            return;
+          }
+        }
+      }
 
       for (const alarm of combinedAlarms) {
         if (!alarm.enabled) continue;
@@ -290,7 +381,16 @@ function WakeRaceShell() {
     void tick();
     const id = setInterval(() => void tick(), 3000);
     return () => clearInterval(id);
-  }, [appMode, activeProfile, token, combinedAlarms, ringingState, liveRaceState]);
+  }, [
+    appMode,
+    activeProfile,
+    token,
+    combinedAlarms,
+    scheduledDrops,
+    dailyConfig,
+    ringingState,
+    liveRaceState,
+  ]);
 
   useEffect(() => {
     if (selectedRoomId) wsRef.current?.subscribeRoom(selectedRoomId);
@@ -428,6 +528,61 @@ function WakeRaceShell() {
     if (!runner) return;
     const race = buildLocalSoloRace(alarm, runner);
     setRingingState({ race, alarm });
+  };
+
+  const handleStartQuickChallenge = (
+    missions: MissionStep[],
+    quickPunishments: PunishmentConfig[]
+  ) => {
+    const runner = activeProfile ?? soloUser;
+    if (!runner) return;
+    const alarm = buildQuickChallengeAlarm(missions, quickPunishments, 15);
+    const race = buildLocalSoloRace(alarm, runner);
+    setLiveRaceState({ race, alarm });
+  };
+
+  const handleUpdateDailyDrops = async (nextCfg: DailyDropsConfig, forceReroll = false) => {
+    setDailyConfig(nextCfg);
+    await saveDailyDropsConfig(nextCfg);
+    await syncDailyDropSchedule(nextCfg, forceReroll);
+  };
+
+  const handleRerollDailyDrops = async () => {
+    const nextCfg = dailyConfig.enabled ? dailyConfig : { ...dailyConfig, enabled: true };
+    setDailyConfig(nextCfg);
+    await saveDailyDropsConfig(nextCfg);
+    await syncDailyDropSchedule(nextCfg, true);
+  };
+
+  const handleTestDropNow = () => {
+    const runner = activeProfile ?? soloUser;
+    if (!runner) return;
+    const picked =
+      dailyConfig.mode === 'all_missions'
+        ? dailyConfig.missions
+        : [
+            dailyConfig.missions[
+              Math.floor(Math.random() * Math.max(1, dailyConfig.missions.length))
+            ] ?? {
+              id: newUuid(),
+              config: { type: 'pose_exercise' as const, exercise: 'pushups' as const, target: 10 },
+            },
+          ];
+    const now = new Date();
+    const dropAlarm = buildAlarmFromDailyDrop(
+      {
+        id: `drop-test-${newUuid()}`,
+        date_key: 'test',
+        trigger_at_ms: now.getTime(),
+        hour: now.getHours(),
+        minute: now.getMinutes(),
+        missions: picked,
+        triggered: true,
+      },
+      dailyConfig
+    );
+    const race = buildLocalSoloRace(dropAlarm, runner);
+    setRingingState({ race, alarm: dropAlarm });
   };
 
   const mergedPunishments = useMemo(
@@ -602,11 +757,17 @@ function WakeRaceShell() {
                 user={soloUser ?? activeProfile!}
                 alarms={soloAlarms}
                 activePunishments={mergedPunishments}
+                dailyConfig={dailyConfig}
+                scheduledDrops={scheduledDrops}
                 isOfflineMode={appMode === 'solo'}
                 onOpenBuilder={() => setShowSoloBuilder(true)}
                 onToggleAlarm={handleToggleSoloAlarm}
                 onDeleteAlarm={handleDeleteSoloAlarm}
                 onTriggerAlarmNow={handleTriggerSoloNow}
+                onStartQuickChallenge={handleStartQuickChallenge}
+                onUpdateDailyDrops={handleUpdateDailyDrops}
+                onRerollDailyDrops={handleRerollDailyDrops}
+                onTestDropNow={handleTestDropNow}
                 onOpenPunishments={() => setTab('penalties')}
                 onSwitchOnline={() => {
                   saveAppMode(null).catch(() => {});

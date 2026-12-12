@@ -194,6 +194,33 @@ export interface SharedAlarm {
   created_at: string;
 }
 
+export type DailyDropMode = 'random_one' | 'all_missions';
+
+export interface DailyDropsConfig {
+  enabled: boolean;
+  drops_per_day: number;
+  window_start_hour: number;
+  window_end_hour: number;
+  active_days: number[];
+  mode: DailyDropMode;
+  deadline_minutes: number;
+  missions: MissionStep[];
+  punishments: PunishmentConfig[];
+  sound: AlarmSound;
+  system_ringtone_uri?: string | null;
+  system_ringtone_title?: string | null;
+}
+
+export interface ScheduledDailyDrop {
+  id: string;
+  date_key: string;
+  trigger_at_ms: number;
+  hour: number;
+  minute: number;
+  missions: MissionStep[];
+  triggered: boolean;
+}
+
 export interface RoomDetail {
   id: string;
   name: string;

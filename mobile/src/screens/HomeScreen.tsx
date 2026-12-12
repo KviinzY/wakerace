@@ -179,6 +179,30 @@ export function HomeScreen({
         {partyErr && <Text style={styles.partyErr}>{partyErr}</Text>}
       </FadeSlideView>
 
+      {onOpenSoloAlarms && (
+        <FadeSlideView delay={100}>
+          <SpringButton style={UI.cardElevated} onPress={onOpenSoloAlarms}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <View
+                style={[
+                  styles.iconCircle,
+                  { backgroundColor: COLORS.mintSoft, borderColor: 'rgba(46,229,181,0.35)' },
+                ]}
+              >
+                <AlarmClock size={18} color={COLORS.mint} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>
+                  {t.solo.openSoloCardTitle} ({soloAlarmCount})
+                </Text>
+                <Text style={styles.cardSub}>{t.solo.openSoloCardSub}</Text>
+              </View>
+              <ChevronRight size={18} color={COLORS.mint} />
+            </View>
+          </SpringButton>
+        </FadeSlideView>
+      )}
+
       {/* Clean Custom Lobby Card: Only - / + Stepper & Clear Loser Rule Pill */}
       <FadeSlideView delay={110} style={UI.cardElevated}>
         <View style={styles.cardHeaderRow}>
@@ -245,30 +269,6 @@ export function HomeScreen({
           </Text>
         </SpringButton>
       </FadeSlideView>
-
-      {onOpenSoloAlarms && (
-        <FadeSlideView delay={140}>
-          <SpringButton style={UI.card} onPress={onOpenSoloAlarms}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View
-                style={[
-                  styles.iconCircle,
-                  { backgroundColor: COLORS.mintSoft, borderColor: 'rgba(46,229,181,0.35)' },
-                ]}
-              >
-                <AlarmClock size={18} color={COLORS.mint} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>
-                  {t.solo.openSoloCardTitle} ({soloAlarmCount})
-                </Text>
-                <Text style={styles.cardSub}>{t.solo.openSoloCardSub}</Text>
-              </View>
-              <ChevronRight size={18} color={COLORS.mint} />
-            </View>
-          </SpringButton>
-        </FadeSlideView>
-      )}
 
       <FadeSlideView delay={160} style={{ gap: 10 }}>
         <View style={styles.sectionHeader}>

@@ -57,6 +57,19 @@ export async function cancelAlarm(_alarmId: string): Promise<boolean> {
   return true;
 }
 
+export async function scheduleOneShotAlarm(
+  _alarmId: string,
+  _title: string,
+  _triggerAtMs: number,
+  _ringtoneUri?: string | null
+): Promise<boolean> {
+  return true;
+}
+
+export async function consumePendingAlarmId(): Promise<string | null> {
+  return null;
+}
+
 export async function startAlarmRinging(
   _title: string,
   _ringtoneUri?: string | null

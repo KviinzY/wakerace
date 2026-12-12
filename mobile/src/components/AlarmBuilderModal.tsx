@@ -12,19 +12,18 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check, Music, Plus, Trash2, Volume2, X } from 'lucide-react-native';
+import { Check, ChevronDown, ChevronUp, Minus, Music, Plus, Volume2, X } from 'lucide-react-native';
 import { COLORS, UI } from '../theme';
 import { useI18n } from '../i18n';
 import { ApiClient } from '../lib/api';
 import { ALARM_SOUND_OPTIONS, playToneBurst } from '../lib/alarmAudio';
-import { formatMissionLabel } from '../lib/missionLabels';
 import {
   getDefaultAlarmRingtone,
   pickSystemRingtone,
   PRESET_BLOCKED_APPS,
   scheduleAlarm,
 } from '../lib/nativeBlocker';
-import { SOLO_ROOM_ID } from '../lib/soloStore';
+import { loadDefaultRingtone, saveDefaultRingtone, SOLO_ROOM_ID } from '../lib/soloStore';
 import {
   AlarmSound,
   BlockDurationMode,
@@ -35,7 +34,9 @@ import {
   PunishmentConfig,
   SharedAlarm,
 } from '../lib/types';
+import { MissionEditorList } from './MissionEditorList';
 import { SpringButton } from './Motion';
+import { TopographicBackdrop } from './TopographicBackdrop';
 
 interface Props {
   visible: boolean;
@@ -55,7 +56,12 @@ type RedemptionPresetKey =
   | 'step_walk'
   | 'math_sprint';
 
-const REDEMPTION_OPTIONS: { key: RedemptionPresetKey; defaultTarget: string; en: string; sr: string }[] = [
+const REDEMPTION_OPTIONS: {
+  key: RedemptionPresetKey;
+  defaultTarget: string;
+  en: string;
+  sr: string;
+}[] = [
   { key: 'pushups', defaultTarget: '50', en: 'Push-ups', sr: 'Sklekovi' },
   { key: 'squats', defaultTarget: '60', en: 'Squats', sr: 'Čučnjevi' },
   { key: 'plank_seconds', defaultTarget: '90', en: 'Plank (s)', sr: 'Plank (s)' },
@@ -64,82 +70,14 @@ const REDEMPTION_OPTIONS: { key: RedemptionPresetKey; defaultTarget: string; en:
   { key: 'math_sprint', defaultTarget: '10', en: 'Hard Math', sr: 'Teška Matematika' },
 ];
 
-const MISSION_TEMPLATES: { key: string; make: () => MissionConfig }[] = [
-  { key: 'pose_pushups', make: () => ({ type: 'pose_exercise', exercise: 'pushups', target: 10 }) },
-  { key: 'pose_squats', make: () => ({ type: 'pose_exercise', exercise: 'squats', target: 15 }) },
-  { key: 'pose_situps', make: () => ({ type: 'pose_exercise', exercise: 'situps', target: 15 }) },
-  {
-    key: 'pose_jumping_jacks',
-    make: () => ({ type: 'pose_exercise', exercise: 'jumping_jacks', target: 20 }),
-  },
-  {
-    key: 'pose_plank_seconds',
-    make: () => ({ type: 'pose_exercise', exercise: 'plank_seconds', target: 30 }),
-  },
-  {
-    key: 'photo_made_bed',
-    make: () => ({ type: 'photo_proof', preset: 'made_bed', verification: 'ai_with_peer_fallback' }),
-  },
-  {
-    key: 'photo_brush_teeth',
-    make: () => ({
-      type: 'photo_proof',
-      preset: 'brush_teeth',
-      verification: 'ai_with_peer_fallback',
-    }),
-  },
-  {
-    key: 'photo_glass_of_water',
-    make: () => ({
-      type: 'photo_proof',
-      preset: 'glass_of_water',
-      verification: 'ai_with_peer_fallback',
-    }),
-  },
-  {
-    key: 'photo_outside_sky',
-    make: () => ({ type: 'photo_proof', preset: 'outside_sky', verification: 'peer_only' }),
-  },
-  {
-    key: 'photo_custom',
-    make: () => ({
-      type: 'photo_proof',
-      preset: 'custom',
-      custom_prompt: 'Hold a spoon in the kitchen',
-      verification: 'peer_only',
-    }),
-  },
-  {
-    key: 'audio_hairdryer_noise',
-    make: () => ({ type: 'audio_challenge', mode: 'hairdryer_noise', duration_secs: 5 }),
-  },
-  {
-    key: 'audio_clap_count',
-    make: () => ({
-      type: 'audio_challenge',
-      mode: 'clap_count',
-      duration_secs: 10,
-      target_count: 8,
-    }),
-  },
-  {
-    key: 'light_sensor',
-    make: () => ({ type: 'light_sensor', min_lux: 250, duration_secs: 10 }),
-  },
-  {
-    key: 'barcode_scan',
-    make: () => ({ type: 'barcode_scan', label: 'Toothpaste / Coffee' }),
-  },
-  {
-    key: 'shake_phone',
-    make: () => ({ type: 'shake_phone', target_shakes: 25, intensity: 'medium' }),
-  },
-  { key: 'step_walk', make: () => ({ type: 'step_walk', target_steps: 50 }) },
-  { key: 'gps_move', make: () => ({ type: 'gps_move', min_meters: 40 }) },
-  { key: 'math_sprint', make: () => ({ type: 'math_sprint', count: 3, difficulty: 'medium' }) },
-  { key: 'memory_grid', make: () => ({ type: 'memory_grid', rounds: 2, grid_size: 3 }) },
-  { key: 'typing_race', make: () => ({ type: 'typing_race', phrase_pack: 'savage_roast' }) },
-  { key: 'stroop_reflex', make: () => ({ type: 'stroop_reflex', target_correct: 5 }) },
+const WEEKDAYS: { day: number; en: string; sr: string }[] = [
+  { day: 1, en: 'M', sr: 'P' },
+  { day: 2, en: 'T', sr: 'U' },
+  { day: 3, en: 'W', sr: 'S' },
+  { day: 4, en: 'T', sr: 'Č' },
+  { day: 5, en: 'F', sr: 'P' },
+  { day: 6, en: 'S', sr: 'S' },
+  { day: 0, en: 'S', sr: 'N' },
 ];
 
 export function AlarmBuilderModal({
@@ -153,12 +91,17 @@ export function AlarmBuilderModal({
 }: Props) {
   const insets = useSafeAreaInsets();
   const { t, lang } = useI18n();
+
   const [title, setTitle] = useState('07:00 Morning Alarm');
-  const [hourStr, setHourStr] = useState('07');
-  const [minuteStr, setMinuteStr] = useState('00');
+  const [hour, setHour] = useState(7);
+  const [minute, setMinute] = useState(0);
+  const [repeatDays, setRepeatDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
+
   const [sound, setSound] = useState<AlarmSound>('apple_radar');
+  const [showWebSounds, setShowWebSounds] = useState(false);
   const [systemRingtoneUri, setSystemRingtoneUri] = useState<string>('default');
   const [systemRingtoneTitle, setSystemRingtoneTitle] = useState<string>('Phone Default Alarm');
+
   const [lockMins, setLockMins] = useState('30');
   const [timeoutMins, setTimeoutMins] = useState('15');
 
@@ -169,15 +112,15 @@ export function AlarmBuilderModal({
       config: { type: 'photo_proof', preset: 'made_bed', verification: 'ai_with_peer_fallback' },
     },
   ]);
-  const [showMissionPicker, setShowMissionPicker] = useState(false);
 
   const [loserRuleType, setLoserRuleType] = useState<
     'smart_group_size' | 'fixed_bottom_n' | 'dnf_only' | 'trailing_winner'
   >('smart_group_size');
 
-  // Punishments state
+  // Punishments
   const [phoneLockdown, setPhoneLockdown] = useState(false);
   const [lockdownMins, setLockdownMins] = useState<30 | 60 | 120 | 240>(60);
+  const [blockAppsEnabled, setBlockAppsEnabled] = useState(true);
   const [selectedApps, setSelectedApps] = useState<string[]>([
     'com.whatsapp',
     'com.instagram.android',
@@ -189,6 +132,7 @@ export function AlarmBuilderModal({
   const [redemptionType, setRedemptionType] = useState<RedemptionPresetKey>('pushups');
   const [redemptionTarget, setRedemptionTarget] = useState('50');
 
+  const [showExtraPunishments, setShowExtraPunishments] = useState(false);
   const [wakeUpTax, setWakeUpTax] = useState('');
   const [coldShower, setColdShower] = useState(false);
   const [earlyAlarm, setEarlyAlarm] = useState(false);
@@ -198,20 +142,34 @@ export function AlarmBuilderModal({
   const [mandatorySelfie, setMandatorySelfie] = useState(false);
   const [sabotage, setSabotage] = useState(false);
   const [customDare, setCustomDare] = useState('');
+
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!visible) return;
-    getDefaultAlarmRingtone()
-      .then((info) => {
-        setSystemRingtoneUri((prev) => (prev && prev !== 'default' ? prev : info.uri));
-        setSystemRingtoneTitle((prev) =>
-          prev && prev !== 'Phone Default Alarm' ? prev : info.title
-        );
+    loadDefaultRingtone()
+      .then(async (saved) => {
+        if (saved?.uri) {
+          setSystemRingtoneUri(saved.uri);
+          setSystemRingtoneTitle(saved.title);
+          return;
+        }
+        const sys = await getDefaultAlarmRingtone();
+        setSystemRingtoneUri(sys.uri);
+        setSystemRingtoneTitle(sys.title);
       })
       .catch(() => {});
   }, [visible]);
+
+  const toggleDay = (day: number) => {
+    setRepeatDays((prev) => {
+      if (prev.includes(day)) {
+        return prev.length > 1 ? prev.filter((d) => d !== day) : prev;
+      }
+      return [...prev, day];
+    });
+  };
 
   const toggleApp = (pkg: string) => {
     setSelectedApps((prev) =>
@@ -219,32 +177,31 @@ export function AlarmBuilderModal({
     );
   };
 
-  const addMission = (cfg: MissionConfig) => {
-    setMissions((prev) => [...prev, { id: newUuid(), config: cfg }]);
-    setShowMissionPicker(false);
-  };
+  const adjustHour = (delta: number) => setHour((h) => (h + delta + 24) % 24);
+  const adjustMinute = (delta: number) => setMinute((m) => (m + delta + 60) % 60);
 
   const buildRedemptionMission = (): MissionConfig => {
-    const count = Math.max(1, parseInt(redemptionTarget, 10) || 50);
-    if (redemptionType === 'step_walk') {
-      return { type: 'step_walk', target_steps: count };
+    const num = Math.max(5, parseInt(redemptionTarget, 10) || 50);
+    switch (redemptionType) {
+      case 'squats':
+        return { type: 'pose_exercise', exercise: 'squats', target: num };
+      case 'plank_seconds':
+        return { type: 'pose_exercise', exercise: 'plank_seconds', target: num };
+      case 'jumping_jacks':
+        return { type: 'pose_exercise', exercise: 'jumping_jacks', target: num };
+      case 'step_walk':
+        return { type: 'step_walk', target_steps: num };
+      case 'math_sprint':
+        return { type: 'math_sprint', count: Math.min(20, num), difficulty: 'hard' };
+      default:
+        return { type: 'pose_exercise', exercise: 'pushups', target: num };
     }
-    if (redemptionType === 'math_sprint') {
-      return { type: 'math_sprint', count, difficulty: 'hard' };
-    }
-    return { type: 'pose_exercise', exercise: redemptionType, target: count };
   };
 
   const handleSave = async () => {
-    if (missions.length === 0) return;
-    setSaving(true);
     setSaveError(null);
+    setSaving(true);
     try {
-      const parsedH = parseInt(hourStr, 10);
-      const parsedM = parseInt(minuteStr, 10);
-      const hour = Number.isNaN(parsedH) ? 7 : Math.min(23, Math.max(0, parsedH));
-      const minute = Number.isNaN(parsedM) ? 0 : Math.min(59, Math.max(0, parsedM));
-
       const loser_rule: LoserRule =
         loserRuleType === 'smart_group_size'
           ? { type: 'smart_group_size' }
@@ -266,7 +223,7 @@ export function AlarmBuilderModal({
         });
       }
 
-      if (selectedApps.length > 0) {
+      if (blockAppsEnabled && selectedApps.length > 0) {
         const duration_mode: BlockDurationMode =
           blockDuration === 'hours'
             ? { mode: 'hours', hours: 4 }
@@ -286,6 +243,7 @@ export function AlarmBuilderModal({
           redemption: redemptionMission,
         });
       }
+
       if (wakeUpTax.trim()) {
         punishments.push({ type: 'wake_up_tax', amount_label: wakeUpTax.trim() });
       }
@@ -327,7 +285,7 @@ export function AlarmBuilderModal({
           title: title.trim() || 'WakeRace Solo Alarm',
           hour,
           minute,
-          repeat_days: [0, 1, 2, 3, 4, 5, 6],
+          repeat_days: repeatDays,
           timezone_mode: 'local_time',
           enabled: true,
           sound,
@@ -364,7 +322,7 @@ export function AlarmBuilderModal({
         title: title.trim() || 'WakeRace Alarm',
         hour,
         minute,
-        repeat_days: [0, 1, 2, 3, 4, 5, 6],
+        repeat_days: repeatDays,
         timezone_mode: 'local_time',
         sound,
         fade_in_secs: 15,
@@ -388,8 +346,8 @@ export function AlarmBuilderModal({
       setSaveError(
         e?.message ||
           (lang === 'sr'
-            ? 'Greška pri čuvanju alarma — proveri internet vezu sa serverom.'
-            : 'Failed to save alarm — check server connection and try again.')
+            ? 'Greška pri čuvanju alarma — proveri internet vezu.'
+            : 'Failed to save alarm — check connection and try again.')
       );
     } finally {
       setSaving(false);
@@ -399,7 +357,7 @@ export function AlarmBuilderModal({
   const modalSafeStyle: any =
     Platform.OS === 'web'
       ? {
-          paddingTop: 'max(env(safe-area-inset-top, 0px), 14px)',
+          paddingTop: 'max(env(safe-area-inset-top, 0px), 12px)',
           paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 10px)',
         }
       : {
@@ -410,165 +368,211 @@ export function AlarmBuilderModal({
           paddingBottom: Math.max(insets.bottom, 10),
         };
 
+  const activeWebSound = ALARM_SOUND_OPTIONS.find((s) => s.id === sound);
+
   return (
     <Modal visible={visible} animationType="slide" transparent={false}>
       <View style={[styles.screen, modalSafeStyle]}>
+        <TopographicBackdrop />
+
+        {/* Sticky Frosted Header */}
         <View style={styles.header}>
-          <Text style={styles.headerTitle}>
-            {localSoloMode ? t.builder.soloTitle : t.builder.title}
-          </Text>
-          <SpringButton style={UI.pill} onPress={onClose}>
+          <View>
+            <Text style={styles.headerKicker}>WAKERACE</Text>
+            <Text style={styles.headerTitle}>
+              {localSoloMode ? t.builder.soloTitle : t.builder.title}
+            </Text>
+          </View>
+          <SpringButton style={UI.pill} onPress={onClose} accessibilityLabel="Close alarm builder">
             <X size={18} color={COLORS.text} />
           </SpringButton>
         </View>
 
-        <ScrollView contentContainerStyle={styles.body}>
-          <Text style={styles.label}>{t.builder.alarmTitle}</Text>
-          <TextInput style={UI.input} value={title} onChangeText={setTitle} />
+        <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+          {/* Card 1: Schedule */}
+          <View style={UI.cardElevated}>
+            <Text style={styles.sectionLabel}>{t.builder.scheduleSection}</Text>
 
-          <Text style={styles.label}>{t.builder.timeLabel}</Text>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={styles.timeRow}>
+              <View style={styles.timeUnitBox}>
+                <SpringButton style={styles.timeArrow} onPress={() => adjustHour(1)}>
+                  <Plus size={14} color={COLORS.mint} />
+                </SpringButton>
+                <TextInput
+                  style={styles.timeDigits}
+                  value={String(hour).padStart(2, '0')}
+                  onChangeText={(txt) => {
+                    const n = parseInt(txt.replace(/\D/g, ''), 10);
+                    if (!Number.isNaN(n)) setHour(Math.max(0, Math.min(23, n)));
+                  }}
+                  keyboardType="numeric"
+                  maxLength={2}
+                />
+                <SpringButton style={styles.timeArrow} onPress={() => adjustHour(-1)}>
+                  <Minus size={14} color={COLORS.textMuted} />
+                </SpringButton>
+              </View>
+
+              <Text style={styles.timeColon}>:</Text>
+
+              <View style={styles.timeUnitBox}>
+                <SpringButton style={styles.timeArrow} onPress={() => adjustMinute(5)}>
+                  <Plus size={14} color={COLORS.mint} />
+                </SpringButton>
+                <TextInput
+                  style={styles.timeDigits}
+                  value={String(minute).padStart(2, '0')}
+                  onChangeText={(txt) => {
+                    const n = parseInt(txt.replace(/\D/g, ''), 10);
+                    if (!Number.isNaN(n)) setMinute(Math.max(0, Math.min(59, n)));
+                  }}
+                  keyboardType="numeric"
+                  maxLength={2}
+                />
+                <SpringButton style={styles.timeArrow} onPress={() => adjustMinute(-5)}>
+                  <Minus size={14} color={COLORS.textMuted} />
+                </SpringButton>
+              </View>
+            </View>
+
+            <Text style={styles.fieldLabel}>{t.builder.alarmTitle}</Text>
             <TextInput
-              style={[UI.input, { flex: 1, textAlign: 'center', fontSize: 22, fontWeight: '900' }]}
-              value={hourStr}
-              onChangeText={setHourStr}
-              keyboardType="numeric"
-              maxLength={2}
+              style={UI.input}
+              value={title}
+              onChangeText={setTitle}
+              placeholder="07:00 Morning Alarm"
+              placeholderTextColor={COLORS.textDim}
             />
-            <Text style={{ color: COLORS.text, fontSize: 26, alignSelf: 'center' }}>:</Text>
-            <TextInput
-              style={[UI.input, { flex: 1, textAlign: 'center', fontSize: 22, fontWeight: '900' }]}
-              value={minuteStr}
-              onChangeText={setMinuteStr}
-              keyboardType="numeric"
-              maxLength={2}
-            />
-          </View>
 
-          <View
-            style={[
-              UI.cardElevated,
-              { borderColor: 'rgba(46, 229, 181, 0.35)', gap: 8, marginTop: 4 },
-            ]}
-          >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Music size={16} color={COLORS.mint} />
-              <Text style={{ color: COLORS.text, fontWeight: '800', fontSize: 13, flex: 1 }}>
-                {t.builder.phoneRingtoneTitle}
-              </Text>
-            </View>
-            <Text style={{ color: COLORS.textMuted, fontSize: 12 }}>
-              {t.builder.phoneRingtoneSub}
-            </Text>
-            <Text style={{ color: COLORS.mint, fontSize: 13, fontWeight: '900' }}>
-              ♪ {systemRingtoneTitle || t.builder.defaultPhoneRingtone}
-            </Text>
-            <SpringButton
-              style={[UI.secondaryBtn, { paddingVertical: 10 }]}
-              onPress={async () => {
-                const picked = await pickSystemRingtone(systemRingtoneUri);
-                if (picked) {
-                  setSystemRingtoneUri(picked.uri);
-                  setSystemRingtoneTitle(picked.title);
-                }
-              }}
-            >
-              <Music size={14} color={COLORS.text} />
-              <Text style={UI.secondaryBtnText}>{t.builder.pickRingtoneBtn}</Text>
-            </SpringButton>
-          </View>
-
-          <Text style={styles.label}>{t.builder.soundLabel}</Text>
-          <View style={styles.chipWrap}>
-            {ALARM_SOUND_OPTIONS.map((opt) => (
-              <SpringButton
-                key={opt.id}
-                style={[styles.chip, sound === opt.id && styles.chipActive]}
-                onPress={() => {
-                  setSound(opt.id);
-                  playToneBurst(opt.id);
-                }}
-              >
-                <Volume2 size={13} color={sound === opt.id ? '#FFFFFF' : COLORS.textMuted} />
-                <Text style={[styles.chipText, sound === opt.id && { color: '#FFFFFF' }]}>
-                  {lang === 'sr' ? opt.labelSr : opt.label}
-                </Text>
-              </SpringButton>
-            ))}
-          </View>
-
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.label}>{t.builder.lockWindow}</Text>
-              <TextInput
-                style={UI.input}
-                value={lockMins}
-                onChangeText={setLockMins}
-                keyboardType="numeric"
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.label}>{t.builder.timeoutMins}</Text>
-              <TextInput
-                style={UI.input}
-                value={timeoutMins}
-                onChangeText={setTimeoutMins}
-                keyboardType="numeric"
-              />
-            </View>
-          </View>
-
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>{t.builder.missionsTitle}</Text>
-            <SpringButton
-              style={[UI.pill, { borderColor: COLORS.primary }]}
-              onPress={() => setShowMissionPicker((v) => !v)}
-            >
-              <Text style={{ color: COLORS.primary, fontWeight: '800', fontSize: 12 }}>
-                {t.builder.addMission}
-              </Text>
-            </SpringButton>
-          </View>
-
-          {showMissionPicker && (
-            <View style={[UI.card, { gap: 6 }]}>
-              {MISSION_TEMPLATES.map((tpl) => {
-                const cfg = tpl.make();
+            <Text style={styles.fieldLabel}>{t.builder.daysLabel}</Text>
+            <View style={styles.daysRow}>
+              {WEEKDAYS.map((w) => {
+                const active = repeatDays.includes(w.day);
                 return (
                   <SpringButton
-                    key={tpl.key}
-                    style={styles.tplRow}
-                    onPress={() => addMission(cfg)}
+                    key={w.day}
+                    style={[styles.dayDot, active && styles.dayDotActive]}
+                    onPress={() => toggleDay(w.day)}
                   >
-                    <Plus size={14} color={COLORS.mint} />
-                    <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: '600' }}>
-                      {formatMissionLabel(cfg, t)}
+                    <Text style={[styles.dayDotText, active && { color: '#041A13' }]}>
+                      {lang === 'sr' ? w.sr : w.en}
                     </Text>
                   </SpringButton>
                 );
               })}
             </View>
-          )}
+          </View>
 
-          {missions.map((m, idx) => (
-            <View key={m.id} style={styles.missionRow}>
-              <Text style={{ color: COLORS.text, flex: 1, fontWeight: '700', fontSize: 13 }}>
-                {idx + 1}. {formatMissionLabel(m.config, t)}
-              </Text>
-              {missions.length > 1 && (
+          {/* Card 2: Ringtone */}
+          <View style={UI.cardElevated}>
+            <Text style={styles.sectionLabel}>{t.builder.ringtoneSection}</Text>
+            {Platform.OS !== 'web' ? (
+              <View style={styles.ringtoneCardRow}>
+                <View style={styles.ringtoneIconCircle}>
+                  <Music size={18} color={COLORS.mint} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.ringtoneName} numberOfLines={1}>
+                    {systemRingtoneTitle || t.builder.defaultPhoneRingtone}
+                  </Text>
+                  <Text style={styles.ringtoneHint}>{t.builder.phoneRingtoneSub}</Text>
+                </View>
                 <SpringButton
-                  onPress={() => setMissions((prev) => prev.filter((x) => x.id !== m.id))}
+                  style={[UI.secondaryBtn, { paddingVertical: 9, paddingHorizontal: 14 }]}
+                  onPress={async () => {
+                    const picked = await pickSystemRingtone(systemRingtoneUri);
+                    if (picked) {
+                      setSystemRingtoneUri(picked.uri);
+                      setSystemRingtoneTitle(picked.title);
+                      saveDefaultRingtone(picked).catch(() => {});
+                    }
+                  }}
                 >
-                  <Trash2 size={16} color={COLORS.crimson} />
+                  <Text style={UI.secondaryBtnText}>{t.builder.changeRingtoneBtn}</Text>
                 </SpringButton>
-              )}
-            </View>
-          ))}
+              </View>
+            ) : (
+              <View style={{ gap: 10 }}>
+                <View style={styles.ringtoneCardRow}>
+                  <View style={styles.ringtoneIconCircle}>
+                    <Volume2 size={18} color={COLORS.mint} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.ringtoneName}>
+                      {lang === 'sr' ? activeWebSound?.labelSr : activeWebSound?.label}
+                    </Text>
+                    <Text style={styles.ringtoneHint}>{t.builder.webSoundLabel}</Text>
+                  </View>
+                  <SpringButton
+                    style={UI.pill}
+                    onPress={() => {
+                      playToneBurst(sound);
+                      setShowWebSounds((v) => !v);
+                    }}
+                  >
+                    <Text style={{ color: COLORS.mint, fontSize: 12, fontWeight: '800' }}>
+                      {showWebSounds ? '▲' : '▼'} {t.builder.changeRingtoneBtn}
+                    </Text>
+                  </SpringButton>
+                </View>
 
-          {!localSoloMode && (
-            <>
-              <Text style={styles.sectionTitle}>{t.builder.loserRuleTitle}</Text>
-              <View style={{ gap: 6 }}>
+                {showWebSounds && (
+                  <View style={{ gap: 6 }}>
+                    {ALARM_SOUND_OPTIONS.map((opt) => (
+                      <SpringButton
+                        key={opt.id}
+                        style={[styles.selectRow, sound === opt.id && styles.selectRowActive]}
+                        onPress={() => {
+                          setSound(opt.id);
+                          playToneBurst(opt.id);
+                        }}
+                      >
+                        <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: '700', flex: 1 }}>
+                          {lang === 'sr' ? opt.labelSr : opt.label}
+                        </Text>
+                        {sound === opt.id && <Check size={15} color={COLORS.mint} />}
+                      </SpringButton>
+                    ))}
+                  </View>
+                )}
+              </View>
+            )}
+          </View>
+
+          {/* Card 3: Timing & Rules (Side-by-side Equal Height Tiles) */}
+          <View style={UI.cardElevated}>
+            <Text style={styles.sectionLabel}>{t.builder.timingSection}</Text>
+            <View style={styles.timingRow}>
+              <View style={styles.timingTile}>
+                <Text style={styles.timingLabel} numberOfLines={1}>
+                  {t.builder.lockWindowShort}
+                </Text>
+                <TextInput
+                  style={[UI.input, styles.timingInput]}
+                  value={lockMins}
+                  onChangeText={setLockMins}
+                  keyboardType="numeric"
+                  maxLength={3}
+                />
+              </View>
+
+              <View style={styles.timingTile}>
+                <Text style={styles.timingLabel} numberOfLines={1}>
+                  {t.builder.deadlineShort}
+                </Text>
+                <TextInput
+                  style={[UI.input, styles.timingInput]}
+                  value={timeoutMins}
+                  onChangeText={setTimeoutMins}
+                  keyboardType="numeric"
+                  maxLength={3}
+                />
+              </View>
+            </View>
+
+            {!localSoloMode && (
+              <View style={{ gap: 6, marginTop: 14 }}>
+                <Text style={styles.fieldLabel}>{t.builder.loserRuleTitle}</Text>
                 {(
                   [
                     ['smart_group_size', t.builder.loserSmart],
@@ -579,206 +583,256 @@ export function AlarmBuilderModal({
                 ).map(([k, lbl]) => (
                   <SpringButton
                     key={k}
-                    style={[styles.radioRow, loserRuleType === k && styles.radioRowActive]}
+                    style={[styles.selectRow, loserRuleType === k && styles.selectRowActive]}
                     onPress={() => setLoserRuleType(k)}
                   >
-                    <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: '700' }}>{lbl}</Text>
+                    <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: '700', flex: 1 }}>
+                      {lbl}
+                    </Text>
                     {loserRuleType === k && <Check size={16} color={COLORS.mint} />}
                   </SpringButton>
                 ))}
               </View>
-            </>
-          )}
-
-          <Text style={styles.sectionTitle}>{t.builder.punishmentsTitle}</Text>
-
-          {/* Full Phone Lockdown Option */}
-          <View style={styles.toggleRow}>
-            <Text style={[styles.toggleText, { color: COLORS.crimson, fontWeight: '800' }]}>
-              📵 {t.builder.phoneLockdownToggle}
-            </Text>
-            <Switch value={phoneLockdown} onValueChange={setPhoneLockdown} />
+            )}
           </View>
 
-          {phoneLockdown && (
-            <>
-              <Text style={styles.label}>{t.builder.phoneLockdownDur}</Text>
-              <View style={styles.chipWrap}>
-                {([30, 60, 120, 240] as const).map((m) => (
-                  <SpringButton
-                    key={m}
-                    style={[styles.chip, lockdownMins === m && styles.chipDanger]}
-                    onPress={() => setLockdownMins(m)}
-                  >
-                    <Text style={[styles.chipText, lockdownMins === m && { color: COLORS.crimson }]}>
-                      {m < 60 ? `${m}m` : `${m / 60}h`}
-                    </Text>
-                  </SpringButton>
-                ))}
-              </View>
-            </>
-          )}
-
-          <Text style={styles.label}>{t.builder.blockAppsLabel}</Text>
-          <View style={styles.chipWrap}>
-            {PRESET_BLOCKED_APPS.map((app) => {
-              const active = selectedApps.includes(app.packageId);
-              return (
-                <SpringButton
-                  key={app.packageId}
-                  style={[styles.chip, active && styles.chipDanger]}
-                  onPress={() => toggleApp(app.packageId)}
-                >
-                  <Text style={[styles.chipText, active && { color: COLORS.crimson }]}>
-                    {app.displayName}
-                  </Text>
-                </SpringButton>
-              );
-            })}
+          {/* Card 4: Missions */}
+          <View style={UI.cardElevated}>
+            <MissionEditorList
+              missions={missions}
+              onChange={setMissions}
+              title={t.builder.missionsTitle}
+            />
           </View>
 
-          <Text style={styles.label}>{t.builder.durationLabel}</Text>
-          <View style={styles.chipWrap}>
-            {(
-              [
-                ['hours', t.builder.dur4h],
-                ['until_end_of_day', t.builder.durMidnight],
-                ['until_redemption', t.builder.durRedemption],
-              ] as const
-            ).map(([k, lbl]) => (
-              <SpringButton
-                key={k}
-                style={[styles.chip, blockDuration === k && styles.chipActive]}
-                onPress={() => setBlockDuration(k)}
-              >
-                <Text style={[styles.chipText, blockDuration === k && { color: '#FFFFFF' }]}>
-                  {lbl}
-                </Text>
-              </SpringButton>
-            ))}
-          </View>
+          {/* Card 5: Consequences */}
+          <View style={UI.cardElevated}>
+            <Text style={styles.sectionLabel}>{t.builder.punishmentsTitle}</Text>
 
-          {/* Customizable Redemption Task Picker */}
-          <Text style={styles.label}>{t.builder.redemptionTypeLabel}</Text>
-          <View style={styles.chipWrap}>
-            {REDEMPTION_OPTIONS.map((opt) => (
-              <SpringButton
-                key={opt.key}
-                style={[styles.chip, redemptionType === opt.key && styles.chipActive]}
-                onPress={() => {
-                  setRedemptionType(opt.key);
-                  setRedemptionTarget(opt.defaultTarget);
-                }}
-              >
-                <Text
-                  style={[styles.chipText, redemptionType === opt.key && { color: '#FFFFFF' }]}
-                >
-                  {lang === 'sr' ? opt.sr : opt.en}
-                </Text>
-              </SpringButton>
-            ))}
-          </View>
-
-          <Text style={styles.label}>{t.builder.redemptionLabel}</Text>
-          <TextInput
-            style={UI.input}
-            value={redemptionTarget}
-            onChangeText={setRedemptionTarget}
-            keyboardType="numeric"
-          />
-
-          <Text style={styles.label}>{t.builder.wakeUpTaxLabel}</Text>
-          <TextInput
-            style={UI.input}
-            value={wakeUpTax}
-            onChangeText={setWakeUpTax}
-            placeholder={lang === 'sr' ? 'npr. 500 RSD / Kafa i burek pobedniku' : 'e.g. $5 / Buy coffee for the winner'}
-            placeholderTextColor={COLORS.textDim}
-          />
-
-          <View style={styles.toggleRow}>
-            <Text style={styles.toggleText}>🥶 {t.builder.coldShowerToggle}</Text>
-            <Switch value={coldShower} onValueChange={setColdShower} />
-          </View>
-          <View style={styles.toggleRow}>
-            <Text style={styles.toggleText}>⏰ {t.builder.earlyAlarmToggle}</Text>
-            <Switch value={earlyAlarm} onValueChange={setEarlyAlarm} />
-          </View>
-
-          {earlyAlarm && (
-            <View style={styles.chipWrap}>
-              {([15, 30, 60] as const).map((m) => (
-                <SpringButton
-                  key={m}
-                  style={[styles.chip, earlyAlarmMins === m && styles.chipDanger]}
-                  onPress={() => setEarlyAlarmMins(m)}
-                >
-                  <Text
-                    style={[styles.chipText, earlyAlarmMins === m && { color: COLORS.crimson }]}
-                  >
-                    -{m}m
-                  </Text>
-                </SpringButton>
-              ))}
-            </View>
-          )}
-
-          <View style={styles.toggleRow}>
-            <Text style={styles.toggleText}>📢 {t.builder.publicRoastToggle}</Text>
-            <Switch value={publicRoast} onValueChange={setPublicRoast} />
-          </View>
-          <View style={styles.toggleRow}>
-            <Text style={styles.toggleText}>{t.builder.shameBadgeToggle}</Text>
-            <Switch value={shameBadge} onValueChange={setShameBadge} />
-          </View>
-          <View style={styles.toggleRow}>
-            <Text style={styles.toggleText}>{t.builder.selfieToggle}</Text>
-            <Switch value={mandatorySelfie} onValueChange={setMandatorySelfie} />
-          </View>
-          <View style={styles.toggleRow}>
-            <Text style={styles.toggleText}>{t.builder.sabotageToggle}</Text>
-            <Switch value={sabotage} onValueChange={setSabotage} />
-          </View>
-
-          <Text style={styles.label}>{t.builder.dareLabel}</Text>
-          <TextInput
-            style={UI.input}
-            value={customDare}
-            onChangeText={setCustomDare}
-            placeholder="e.g. Buy coffee for the winner"
-            placeholderTextColor={COLORS.textDim}
-          />
-
-          {saveError && (
-            <View
-              style={{
-                backgroundColor: COLORS.crimsonSoft,
-                borderColor: COLORS.crimson,
-                borderWidth: 1,
-                borderRadius: 12,
-                padding: 12,
-              }}
-            >
-              <Text style={{ color: COLORS.crimson, fontSize: 13, fontWeight: '800' }}>
-                {saveError}
+            <View style={styles.toggleRow}>
+              <Text style={[styles.toggleText, { color: COLORS.crimson, fontWeight: '800' }]}>
+                📵 {t.builder.phoneLockdownToggle}
               </Text>
+              <Switch
+                value={phoneLockdown}
+                onValueChange={setPhoneLockdown}
+                trackColor={{ false: '#23263B', true: COLORS.crimson }}
+              />
+            </View>
+
+            {phoneLockdown && (
+              <View style={{ gap: 6, marginBottom: 8 }}>
+                <Text style={styles.fieldLabel}>{t.builder.phoneLockdownDur}</Text>
+                <View style={styles.chipWrap}>
+                  {([30, 60, 120, 240] as const).map((m) => (
+                    <SpringButton
+                      key={m}
+                      style={[styles.chip, lockdownMins === m && styles.chipDanger]}
+                      onPress={() => setLockdownMins(m)}
+                    >
+                      <Text style={[styles.chipText, lockdownMins === m && { color: COLORS.crimson }]}>
+                        {m < 60 ? `${m}m` : `${m / 60}h`}
+                      </Text>
+                    </SpringButton>
+                  ))}
+                </View>
+              </View>
+            )}
+
+            <View style={styles.toggleRow}>
+              <Text style={styles.toggleText}>🔒 {t.builder.blockAppsLabel}</Text>
+              <Switch
+                value={blockAppsEnabled}
+                onValueChange={setBlockAppsEnabled}
+                trackColor={{ false: '#23263B', true: COLORS.primary }}
+              />
+            </View>
+
+            {blockAppsEnabled && (
+              <View style={{ gap: 8, marginBottom: 8 }}>
+                <View style={styles.chipWrap}>
+                  {PRESET_BLOCKED_APPS.map((app) => {
+                    const active = selectedApps.includes(app.packageId);
+                    return (
+                      <SpringButton
+                        key={app.packageId}
+                        style={[styles.chip, active && styles.chipDanger]}
+                        onPress={() => toggleApp(app.packageId)}
+                      >
+                        <Text style={[styles.chipText, active && { color: COLORS.crimson }]}>
+                          {app.displayName}
+                        </Text>
+                      </SpringButton>
+                    );
+                  })}
+                </View>
+
+                <Text style={styles.fieldLabel}>{t.builder.durationLabel}</Text>
+                <View style={styles.chipWrap}>
+                  {(
+                    [
+                      ['hours', t.builder.dur4h],
+                      ['until_end_of_day', t.builder.durMidnight],
+                      ['until_redemption', t.builder.durRedemption],
+                    ] as const
+                  ).map(([k, lbl]) => (
+                    <SpringButton
+                      key={k}
+                      style={[styles.chip, blockDuration === k && styles.chipActive]}
+                      onPress={() => setBlockDuration(k)}
+                    >
+                      <Text style={[styles.chipText, blockDuration === k && { color: '#FFFFFF' }]}>
+                        {lbl}
+                      </Text>
+                    </SpringButton>
+                  ))}
+                </View>
+              </View>
+            )}
+
+            {(phoneLockdown || (blockAppsEnabled && selectedApps.length > 0)) && (
+              <View style={styles.subCard}>
+                <Text style={styles.fieldLabel}>{t.builder.redemptionTypeLabel}</Text>
+                <View style={styles.chipWrap}>
+                  {REDEMPTION_OPTIONS.map((opt) => (
+                    <SpringButton
+                      key={opt.key}
+                      style={[styles.chip, redemptionType === opt.key && styles.chipActive]}
+                      onPress={() => {
+                        setRedemptionType(opt.key);
+                        setRedemptionTarget(opt.defaultTarget);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.chipText,
+                          redemptionType === opt.key && { color: '#FFFFFF' },
+                        ]}
+                      >
+                        {lang === 'sr' ? opt.sr : opt.en}
+                      </Text>
+                    </SpringButton>
+                  ))}
+                </View>
+
+                <Text style={styles.fieldLabel}>{t.builder.redemptionLabel}</Text>
+                <TextInput
+                  style={UI.input}
+                  value={redemptionTarget}
+                  onChangeText={setRedemptionTarget}
+                  keyboardType="numeric"
+                />
+              </View>
+            )}
+
+            <SpringButton
+              style={styles.expandRow}
+              onPress={() => setShowExtraPunishments((v) => !v)}
+            >
+              <Text style={styles.expandLabel}>{t.builder.morePunishments}</Text>
+              {showExtraPunishments ? (
+                <ChevronUp size={16} color={COLORS.mint} />
+              ) : (
+                <ChevronDown size={16} color={COLORS.textMuted} />
+              )}
+            </SpringButton>
+
+            {showExtraPunishments && (
+              <View style={{ gap: 6, marginTop: 8 }}>
+                <Text style={styles.fieldLabel}>{t.builder.wakeUpTaxLabel}</Text>
+                <TextInput
+                  style={UI.input}
+                  value={wakeUpTax}
+                  onChangeText={setWakeUpTax}
+                  placeholder={lang === 'sr' ? 'npr. 500 RSD / Kafa' : 'e.g. $5 / Buy coffee'}
+                  placeholderTextColor={COLORS.textDim}
+                />
+
+                <View style={styles.toggleRow}>
+                  <Text style={styles.toggleText}>🥶 {t.builder.coldShowerToggle}</Text>
+                  <Switch value={coldShower} onValueChange={setColdShower} />
+                </View>
+                <View style={styles.toggleRow}>
+                  <Text style={styles.toggleText}>⏰ {t.builder.earlyAlarmToggle}</Text>
+                  <Switch value={earlyAlarm} onValueChange={setEarlyAlarm} />
+                </View>
+
+                {earlyAlarm && (
+                  <View style={styles.chipWrap}>
+                    {([15, 30, 60] as const).map((m) => (
+                      <SpringButton
+                        key={m}
+                        style={[styles.chip, earlyAlarmMins === m && styles.chipDanger]}
+                        onPress={() => setEarlyAlarmMins(m)}
+                      >
+                        <Text
+                          style={[
+                            styles.chipText,
+                            earlyAlarmMins === m && { color: COLORS.crimson },
+                          ]}
+                        >
+                          -{m}m
+                        </Text>
+                      </SpringButton>
+                    ))}
+                  </View>
+                )}
+
+                {!localSoloMode && (
+                  <>
+                    <View style={styles.toggleRow}>
+                      <Text style={styles.toggleText}>📢 {t.builder.publicRoastToggle}</Text>
+                      <Switch value={publicRoast} onValueChange={setPublicRoast} />
+                    </View>
+                    <View style={styles.toggleRow}>
+                      <Text style={styles.toggleText}>{t.builder.shameBadgeToggle}</Text>
+                      <Switch value={shameBadge} onValueChange={setShameBadge} />
+                    </View>
+                    <View style={styles.toggleRow}>
+                      <Text style={styles.toggleText}>{t.builder.selfieToggle}</Text>
+                      <Switch value={mandatorySelfie} onValueChange={setMandatorySelfie} />
+                    </View>
+                    <View style={styles.toggleRow}>
+                      <Text style={styles.toggleText}>{t.builder.sabotageToggle}</Text>
+                      <Switch value={sabotage} onValueChange={setSabotage} />
+                    </View>
+
+                    <Text style={styles.fieldLabel}>{t.builder.dareLabel}</Text>
+                    <TextInput
+                      style={UI.input}
+                      value={customDare}
+                      onChangeText={setCustomDare}
+                      placeholder="e.g. Buy coffee for the winner"
+                      placeholderTextColor={COLORS.textDim}
+                    />
+                  </>
+                )}
+              </View>
+            )}
+          </View>
+        </ScrollView>
+
+        {/* Sticky Frosted Footer */}
+        <View style={styles.footer}>
+          {saveError && (
+            <View style={styles.errorBanner}>
+              <Text style={styles.errorText}>{saveError}</Text>
             </View>
           )}
-
           <SpringButton
-            style={[UI.primaryBtn, { marginTop: 12 }]}
+            style={localSoloMode ? UI.mintBtn : UI.primaryBtn}
             onPress={handleSave}
             disabled={saving}
           >
             {saving ? (
-              <ActivityIndicator color="#FFFFFF" />
+              <ActivityIndicator color={localSoloMode ? '#041A13' : '#FFFFFF'} />
             ) : (
-              <Text style={UI.primaryBtnText}>
+              <Text style={localSoloMode ? UI.mintBtnText : UI.primaryBtnText}>
                 {localSoloMode ? t.builder.saveSoloAlarm : t.builder.saveAlarm}
               </Text>
             )}
           </SpringButton>
-        </ScrollView>
+        </View>
       </View>
     </Modal>
   );
@@ -790,68 +844,153 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    padding: 18,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
-  headerTitle: { color: COLORS.text, fontSize: 19, fontWeight: '900' },
-  body: { padding: 18, gap: 12, paddingBottom: 50 },
-  label: { color: COLORS.textMuted, fontSize: 12, fontWeight: '700', marginTop: 4 },
-  sectionHeader: {
+  headerKicker: { color: COLORS.mint, fontSize: 10, fontWeight: '900', letterSpacing: 1.4 },
+  headerTitle: { color: COLORS.text, fontSize: 20, fontWeight: '900' },
+  body: { padding: 16, gap: 14, paddingBottom: 28 },
+  sectionLabel: { color: COLORS.text, fontSize: 15, fontWeight: '900', marginBottom: 10 },
+  fieldLabel: { color: COLORS.textMuted, fontSize: 12, fontWeight: '700', marginTop: 10, marginBottom: 6 },
+  timeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    marginBottom: 8,
+  },
+  timeUnitBox: {
+    flex: 1,
+    alignItems: 'center',
+    backgroundColor: 'rgba(7, 9, 17, 0.65)',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingVertical: 8,
+    gap: 4,
+  },
+  timeArrow: {
+    paddingHorizontal: 22,
+    paddingVertical: 4,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+  },
+  timeDigits: {
+    color: COLORS.text,
+    fontSize: 32,
+    fontWeight: '900',
+    textAlign: 'center',
+    minWidth: 64,
+    paddingVertical: 2,
+  },
+  timeColon: { color: COLORS.mint, fontSize: 30, fontWeight: '900' },
+  daysRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 6 },
+  dayDot: {
+    flex: 1,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dayDotActive: { backgroundColor: COLORS.mint, borderColor: COLORS.mint },
+  dayDotText: { color: COLORS.textMuted, fontSize: 12, fontWeight: '900' },
+  ringtoneCardRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  ringtoneIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: COLORS.mintSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(46, 229, 181, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ringtoneName: { color: COLORS.text, fontSize: 14, fontWeight: '800' },
+  ringtoneHint: { color: COLORS.textMuted, fontSize: 11, marginTop: 2 },
+  timingRow: { flexDirection: 'row', gap: 10, alignItems: 'stretch' },
+  timingTile: {
+    flex: 1,
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(7, 9, 17, 0.55)',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 12,
+    gap: 8,
+  },
+  timingLabel: { color: COLORS.textMuted, fontSize: 12, fontWeight: '700' },
+  timingInput: { textAlign: 'center', fontSize: 17, fontWeight: '900', paddingVertical: 10 },
+  selectRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    gap: 8,
+  },
+  selectRowActive: { borderColor: COLORS.mint, backgroundColor: COLORS.mintSoft },
+  toggleRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 8,
+    paddingVertical: 8,
+    gap: 10,
   },
-  sectionTitle: { color: COLORS.text, fontSize: 16, fontWeight: '900', marginTop: 6 },
+  toggleText: { color: COLORS.text, fontSize: 13, fontWeight: '700', flex: 1 },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: COLORS.glass,
-    borderColor: COLORS.border,
-    borderWidth: 1,
-    paddingHorizontal: 11,
+    paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: 'rgba(255,255,255,0.04)',
   },
   chipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   chipDanger: { backgroundColor: COLORS.crimsonSoft, borderColor: COLORS.crimson },
   chipText: { color: COLORS.textMuted, fontSize: 12, fontWeight: '700' },
-  tplRow: {
+  subCard: {
+    marginTop: 8,
+    padding: 12,
+    borderRadius: 16,
+    backgroundColor: 'rgba(7,9,17,0.55)',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  expandRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  expandLabel: { color: COLORS.textMuted, fontSize: 13, fontWeight: '800' },
+  footer: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 6,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
     gap: 8,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
   },
-  missionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.glassElevated,
-    borderRadius: 14,
-    padding: 12,
+  errorBanner: {
+    backgroundColor: COLORS.crimsonSoft,
+    borderColor: COLORS.crimson,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderRadius: 12,
+    padding: 10,
   },
-  radioRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: COLORS.glass,
-    borderColor: COLORS.border,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 12,
-  },
-  radioRowActive: { backgroundColor: COLORS.primarySoft, borderColor: COLORS.primary },
-  toggleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 6,
-  },
-  toggleText: { color: COLORS.text, fontSize: 13, fontWeight: '600', flex: 1 },
+  errorText: { color: COLORS.crimson, fontSize: 12, fontWeight: '800' },
 });
