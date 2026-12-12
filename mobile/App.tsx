@@ -28,11 +28,12 @@ import { LiveRaceScreen } from './src/screens/LiveRaceScreen';
 import { PunishmentsScreen } from './src/screens/PunishmentsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 
+const DEFAULT_SERVER_URL =
+  process.env.EXPO_PUBLIC_API_URL || 'https://wakerace-server.onrender.com';
+
 function WakeRaceShell() {
   const { t } = useI18n();
-  const [serverUrl, setServerUrl] = useState(
-    process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:8080'
-  );
+  const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [tab, setTab] = useState<'home' | 'rooms' | 'penalties' | 'settings'>('home');
@@ -61,9 +62,14 @@ function WakeRaceShell() {
       .then(async (pairs) => {
         const savedUrl = pairs[0][1];
         const savedTok = pairs[1][1];
-        if (savedUrl) setServerUrl(savedUrl);
+        const effectiveUrl =
+          savedUrl && savedUrl !== 'http://127.0.0.1:8080' ? savedUrl : DEFAULT_SERVER_URL;
+        setServerUrl(effectiveUrl);
+        if (savedUrl === 'http://127.0.0.1:8080') {
+          AsyncStorage.setItem('wakerace_server_url', effectiveUrl).catch(() => {});
+        }
         if (savedTok) {
-          const client = new ApiClient(savedUrl || 'http://127.0.0.1:8080', savedTok);
+          const client = new ApiClient(effectiveUrl, savedTok);
           try {
             const me = await client.me();
             setToken(savedTok);
@@ -188,19 +194,35 @@ function WakeRaceShell() {
     }
   };
 
+  const handleQuickCreateParty = async () => {
+    if (!user) return;
+    const created = await api.createRoom(`${user.display_name}'s Party`, 20);
+    await refreshData();
+    setSelectedRoomId(created.id);
+    setTab('rooms');
+  };
+
+  const handleQuickJoinParty = async (code: string) => {
+    const clean = code.trim().toUpperCase();
+    if (!clean) throw new Error('Enter a 6-character party code');
+    const joined = await api.joinRoom(clean);
+    await refreshData();
+    setSelectedRoomId(joined.id);
+    setTab('rooms');
+  };
+
   if (!token || !user) {
     return (
       <AuthScreen
         api={api}
-        serverUrl={serverUrl}
-        onChangeServerUrl={(u) => {
-          setServerUrl(u);
-          AsyncStorage.setItem('wakerace_server_url', u).catch(() => {});
-        }}
-        onAuthenticated={(tok, usr) => {
+        onAuthenticated={(tok, usr, joinedRoomId) => {
           setToken(tok);
           setUser(usr);
           AsyncStorage.setItem('wakerace_token', tok).catch(() => {});
+          if (joinedRoomId) {
+            setSelectedRoomId(joinedRoomId);
+            setTab('rooms');
+          }
         }}
       />
     );
@@ -251,6 +273,8 @@ function WakeRaceShell() {
             rooms={rooms}
             activePunishments={punishments}
             simulating={simulating}
+            onCreateParty={handleQuickCreateParty}
+            onJoinParty={handleQuickJoinParty}
             onSimulateRace={handleQuickSimulate}
             onOpenRooms={() => setTab('rooms')}
             onOpenRoom={(id) => {

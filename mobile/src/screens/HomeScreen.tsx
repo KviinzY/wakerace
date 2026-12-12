@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   AlarmClock,
   ChevronRight,
@@ -22,6 +22,8 @@ interface Props {
   rooms: RoomSummary[];
   activePunishments: ActivePunishment[];
   simulating: boolean;
+  onCreateParty: () => Promise<void>;
+  onJoinParty: (code: string) => Promise<void>;
   onSimulateRace: (botCount: number) => void;
   onOpenRooms: () => void;
   onOpenRoom: (roomId: string) => void;
@@ -33,6 +35,8 @@ export function HomeScreen({
   rooms,
   activePunishments,
   simulating,
+  onCreateParty,
+  onJoinParty,
   onSimulateRace,
   onOpenRooms,
   onOpenRoom,
@@ -40,9 +44,37 @@ export function HomeScreen({
 }: Props) {
   const { t } = useI18n();
   const [lobbyPlayers, setLobbyPlayers] = useState(4);
+  const [partyCode, setPartyCode] = useState('');
+  const [partyBusy, setPartyBusy] = useState(false);
+  const [partyErr, setPartyErr] = useState<string | null>(null);
 
   const isTwoLosers = lobbyPlayers >= 5;
   const completedMod = (user.completed_challenges ?? 0) % 10;
+
+  const handleOpenParty = async () => {
+    setPartyErr(null);
+    setPartyBusy(true);
+    try {
+      await onCreateParty();
+    } catch (e: any) {
+      setPartyErr(e?.message || 'Failed to open party');
+    } finally {
+      setPartyBusy(false);
+    }
+  };
+
+  const handleJoin = async () => {
+    setPartyErr(null);
+    setPartyBusy(true);
+    try {
+      await onJoinParty(partyCode);
+      setPartyCode('');
+    } catch (e: any) {
+      setPartyErr(e?.message || 'Invalid party code');
+    } finally {
+      setPartyBusy(false);
+    }
+  };
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -97,6 +129,50 @@ export function HomeScreen({
             {completedMod}/10 {t.home.jokerProgress}
           </Text>
         </View>
+      </FadeSlideView>
+
+      {/* 1-Click Brawl Stars Party Card */}
+      <FadeSlideView delay={90} style={UI.cardElevated}>
+        <View style={styles.cardHeaderRow}>
+          <View style={[styles.iconCircle, { backgroundColor: COLORS.mintSoft, borderColor: 'rgba(46,229,181,0.35)' }]}>
+            <Users size={18} color={COLORS.mint} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.cardTitle}>{t.home.partyTitle}</Text>
+            <Text style={styles.cardSub}>{t.home.partyDesc}</Text>
+          </View>
+        </View>
+
+        <SpringButton
+          style={[UI.primaryBtn, { marginTop: 14 }]}
+          disabled={partyBusy}
+          onPress={handleOpenParty}
+        >
+          {partyBusy ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <>
+              <Plus size={17} color="#FFFFFF" />
+              <Text style={UI.primaryBtnText}>{t.home.openPartyBtn}</Text>
+            </>
+          )}
+        </SpringButton>
+
+        <View style={styles.joinRow}>
+          <TextInput
+            style={[UI.input, { flex: 1 }]}
+            value={partyCode}
+            onChangeText={(txt) => setPartyCode(txt.toUpperCase())}
+            autoCapitalize="characters"
+            maxLength={6}
+            placeholder={t.home.joinCodePlaceholder}
+            placeholderTextColor={COLORS.textDim}
+          />
+          <SpringButton style={UI.secondaryBtn} disabled={partyBusy} onPress={handleJoin}>
+            <Text style={UI.secondaryBtnText}>{t.home.joinPartyBtn}</Text>
+          </SpringButton>
+        </View>
+        {partyErr && <Text style={styles.partyErr}>{partyErr}</Text>}
       </FadeSlideView>
 
       {/* Clean Custom Lobby Card: Only - / + Stepper & Clear Loser Rule Pill */}
@@ -314,4 +390,6 @@ const styles = StyleSheet.create({
   },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   sectionTitle: { color: COLORS.text, fontSize: 17, fontWeight: '800' },
+  joinRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  partyErr: { color: COLORS.crimson, fontSize: 12, marginTop: 8, fontWeight: '700' },
 });

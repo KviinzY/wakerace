@@ -26,13 +26,14 @@ If you finish last — or DNF before the deadline — **WakeRace enforces real c
 
 ---
 
-## Host the Multiplayer Server (1-Click Free Deploy)
+## Host the Multiplayer Server (Already Live!)
 
-GitHub Pages and GitHub Releases host the frontend & `.apk` installer, while friends across different phones and networks connect to one shared Rust multiplayer server:
+The live multiplayer Rust server is already built-in by default at **`https://wakerace-server.onrender.com`** — players never need to enter a server link! Open the app, click **Play as Guest**, tap **Open Party (1-Click)**, and share the 6-character code.
 
-1. Click **[Deploy to Render](https://render.com/deploy?repo=https://github.com/KviinzY/wakerace)** and sign in with GitHub (Free plan, zero credit card required).
-2. *(Optional)* Add `GEMINI_API_KEY` in Render Environment Variables if you want Gemini Vision fallback alongside free on-device MediaPipe & peer photo voting.
-3. Copy your live Render URL (e.g. `https://wakerace-server.onrender.com`) and paste it in WakeRace **Settings → Backend Server URL** — or add it once as a GitHub Repository Variable (`Settings → Secrets and variables → Actions → Variables → WAKERACE_SERVER_URL`) so every future `.apk` and GitHub Pages build connects automatically.
+Want to deploy your own private server instance in 1 click?
+1. Click **[Deploy to Render](https://render.com/deploy?repo=https://github.com/KviinzY/wakerace)** (Free plan, zero credit card required).
+2. *(Optional)* Add `GEMINI_API_KEY` for cloud Gemini Vision fallback alongside free on-device MediaPipe & peer photo voting.
+3. Paste your custom URL in WakeRace **Settings → Backend Server URL** (or set GitHub variable `WAKERACE_SERVER_URL`).
 
 ---
 

@@ -9,18 +9,17 @@ import { FadeSlideView, SlidingTabBar, SpringButton } from '../components/Motion
 
 interface Props {
   api: ApiClient;
-  serverUrl: string;
-  onChangeServerUrl: (url: string) => void;
-  onAuthenticated: (token: string, user: UserProfile) => void;
+  onAuthenticated: (token: string, user: UserProfile, joinedRoomId?: string) => void;
 }
 
-export function AuthScreen({ api, serverUrl, onChangeServerUrl, onAuthenticated }: Props) {
+export function AuthScreen({ api, onAuthenticated }: Props) {
   const { t, lang, setLang } = useI18n();
+  const [showAccountTabs, setShowAccountTabs] = useState(false);
   const [tab, setTab] = useState<'guest' | 'login' | 'register'>('guest');
   const [displayName, setDisplayName] = useState('');
+  const [partyCode, setPartyCode] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [urlInput, setUrlInput] = useState(serverUrl);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -28,24 +27,30 @@ export function AuthScreen({ api, serverUrl, onChangeServerUrl, onAuthenticated 
     setErr(null);
     setLoading(true);
     try {
-      api.baseUrl = urlInput.trim() || 'http://127.0.0.1:8080';
-      onChangeServerUrl(api.baseUrl);
-      if (tab === 'guest') {
-        const res = await api.guestLogin(displayName.trim() || 'MorningRacer');
-        onAuthenticated(res.token, res.user);
-      } else if (tab === 'login') {
-        const res = await api.login(username, password);
-        onAuthenticated(res.token, res.user);
-      } else {
-        const res = await api.register(username, displayName || username, password);
-        onAuthenticated(res.token, res.user);
+      const authRes =
+        tab === 'guest'
+          ? await api.guestLogin(displayName.trim() || 'MorningRacer')
+          : tab === 'login'
+            ? await api.login(username, password)
+            : await api.register(username, displayName || username, password);
+
+      let joinedRoomId: string | undefined;
+      const cleanCode = partyCode.trim().toUpperCase();
+      if (cleanCode.length > 0) {
+        const authedApi = new ApiClient(api.baseUrl, authRes.token);
+        const room = await authedApi.joinRoom(cleanCode);
+        joinedRoomId = room.id;
       }
+
+      onAuthenticated(authRes.token, authRes.user, joinedRoomId);
     } catch (e: any) {
-      setErr(e?.message || 'Connection failed');
+      setErr(e?.message || 'Connection failed — please try again in a few seconds');
     } finally {
       setLoading(false);
     }
   };
+
+  const hasPartyCode = partyCode.trim().length > 0;
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -70,18 +75,22 @@ export function AuthScreen({ api, serverUrl, onChangeServerUrl, onAuthenticated 
       </FadeSlideView>
 
       <FadeSlideView delay={120} style={UI.cardElevated}>
-        <SlidingTabBar
-          variant="segment"
-          activeKey={tab}
-          onSelect={setTab}
-          items={[
-            { key: 'guest', label: t.auth.quickTab },
-            { key: 'login', label: t.auth.signInTab },
-            { key: 'register', label: t.auth.registerTab },
-          ]}
-        />
+        {showAccountTabs && (
+          <View style={{ marginBottom: 14 }}>
+            <SlidingTabBar
+              variant="segment"
+              activeKey={tab}
+              onSelect={setTab}
+              items={[
+                { key: 'guest', label: t.auth.quickTab },
+                { key: 'login', label: t.auth.signInTab },
+                { key: 'register', label: t.auth.registerTab },
+              ]}
+            />
+          </View>
+        )}
 
-        <View style={{ gap: 12, marginTop: 16 }}>
+        <View style={{ gap: 12 }}>
           {tab !== 'login' && (
             <View>
               <Text style={styles.label}>{t.auth.displayName}</Text>
@@ -90,6 +99,21 @@ export function AuthScreen({ api, serverUrl, onChangeServerUrl, onAuthenticated 
                 value={displayName}
                 onChangeText={setDisplayName}
                 placeholder="e.g. Marko"
+                placeholderTextColor={COLORS.textDim}
+              />
+            </View>
+          )}
+
+          {tab === 'guest' && (
+            <View>
+              <Text style={styles.label}>{t.auth.optionalPartyCode}</Text>
+              <TextInput
+                style={UI.input}
+                value={partyCode}
+                onChangeText={(txt) => setPartyCode(txt.toUpperCase())}
+                autoCapitalize="characters"
+                maxLength={6}
+                placeholder="e.g. X7K29P"
                 placeholderTextColor={COLORS.textDim}
               />
             </View>
@@ -122,18 +146,6 @@ export function AuthScreen({ api, serverUrl, onChangeServerUrl, onAuthenticated 
             </>
           )}
 
-          <View>
-            <Text style={styles.label}>{t.auth.serverUrl}</Text>
-            <TextInput
-              style={UI.input}
-              value={urlInput}
-              onChangeText={setUrlInput}
-              autoCapitalize="none"
-              placeholder="http://127.0.0.1:8080"
-              placeholderTextColor={COLORS.textDim}
-            />
-          </View>
-
           {err && <Text style={styles.errText}>{err}</Text>}
 
           <SpringButton style={UI.primaryBtn} onPress={submit} disabled={loading}>
@@ -144,13 +156,32 @@ export function AuthScreen({ api, serverUrl, onChangeServerUrl, onAuthenticated 
                 <Flame size={17} color="#FFFFFF" />
                 <Text style={UI.primaryBtnText}>
                   {tab === 'guest'
-                    ? t.auth.quickJoinBtn
+                    ? hasPartyCode
+                      ? t.auth.joinPartyBtn
+                      : t.auth.quickJoinBtn
                     : tab === 'login'
                       ? t.auth.signInBtn
                       : t.auth.registerBtn}
                 </Text>
               </>
             )}
+          </SpringButton>
+
+          <SpringButton
+            style={styles.toggleLink}
+            onPress={() => {
+              if (showAccountTabs) {
+                setShowAccountTabs(false);
+                setTab('guest');
+              } else {
+                setShowAccountTabs(true);
+                setTab('login');
+              }
+            }}
+          >
+            <Text style={styles.toggleText}>
+              {showAccountTabs ? t.auth.backToGuest : t.auth.accountToggle}
+            </Text>
           </SpringButton>
         </View>
       </FadeSlideView>
@@ -182,4 +213,6 @@ const styles = StyleSheet.create({
   heroSub: { color: COLORS.textMuted, fontSize: 14, lineHeight: 20 },
   label: { color: COLORS.textMuted, fontSize: 12, fontWeight: '700', marginBottom: 6 },
   errText: { color: COLORS.crimson, fontSize: 13, textAlign: 'center' },
+  toggleLink: { paddingVertical: 6, alignItems: 'center' },
+  toggleText: { color: COLORS.textMuted, fontSize: 12, fontWeight: '700' },
 });
