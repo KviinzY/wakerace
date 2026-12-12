@@ -204,6 +204,33 @@ export const en = {
     soundTest: 'Alarm Sounds (Apple & Samsung)',
     signOut: 'Sign Out',
   },
+  permissions: {
+    title: 'Required Permissions',
+    subtitle: 'WakeRace requires all system permissions below so AI camera tracking, exact alarms, and app blocking work reliably.',
+    progressLabel: 'Granted',
+    grantNextBtn: 'Grant Next Permission',
+    continueBtn: 'Continue to WakeRace',
+    recheckBtn: 'Refresh Status',
+    cameraTitle: 'Camera (AI Exercises & Proofs)',
+    cameraDesc: 'Counts real push-ups/squats and verifies made bed photos.',
+    micTitle: 'Microphone (Audio Challenges)',
+    micDesc: 'Detects hairdryer roar, clapping, and wake voice phrases.',
+    notifTitle: 'Alarms & Notifications',
+    notifDesc: 'Fires full-screen morning alarm alerts.',
+    exactAlarmTitle: 'Schedule Exact Alarms',
+    exactAlarmDesc: 'Wakes the phone at the exact minute even in deep sleep.',
+    usageTitle: 'Usage Access (App Monitor)',
+    usageDesc: 'Detects when a punished user opens blocked apps.',
+    overlayTitle: 'Display Over Other Apps',
+    overlayDesc: 'Shows the lock screen over Instagram, TikTok, or full phone.',
+  },
+  update: {
+    availableTitle: 'Update Available',
+    availableDesc: 'A newer version of WakeRace is ready on GitHub.',
+    installBtn: 'Download & Install Update',
+    downloading: 'Downloading APK update...',
+    laterBtn: 'Later',
+  },
 };
 
 export type TranslationDict = typeof en;

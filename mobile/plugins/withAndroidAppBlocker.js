@@ -62,6 +62,26 @@ function withWakeRaceAndroidManifest(config) {
       });
     }
 
+    app.provider = app.provider || [];
+    if (!app.provider.some((p) => p.$?.['android:authorities'] === 'app.wakerace.mobile.fileprovider')) {
+      app.provider.push({
+        $: {
+          'android:name': 'androidx.core.content.FileProvider',
+          'android:authorities': 'app.wakerace.mobile.fileprovider',
+          'android:exported': 'false',
+          'android:grantUriPermissions': 'true',
+        },
+        'meta-data': [
+          {
+            $: {
+              'android:name': 'android.support.FILE_PROVIDER_PATHS',
+              'android:resource': '@xml/wakerace_file_paths',
+            },
+          },
+        ],
+      });
+    }
+
     return cfg;
   });
 }
@@ -123,6 +143,19 @@ function withWakeRaceKotlinSources(config) {
           fs.copyFileSync(src, path.join(targetDir, file));
         }
       }
+      const resXmlDir = path.join(
+        cfg.modRequest.platformProjectRoot,
+        'app',
+        'src',
+        'main',
+        'res',
+        'xml'
+      );
+      fs.mkdirSync(resXmlDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(resXmlDir, 'wakerace_file_paths.xml'),
+        `<?xml version="1.0" encoding="utf-8"?>\n<paths>\n  <external-files-path name="updates" path="Download/" />\n  <cache-path name="cache_updates" path="." />\n</paths>\n`
+      );
       return cfg;
     },
   ]);

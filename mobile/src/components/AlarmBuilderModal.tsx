@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
   Platform,
   ScrollView,
@@ -17,7 +18,7 @@ import { useI18n } from '../i18n';
 import { ApiClient } from '../lib/api';
 import { ALARM_SOUND_OPTIONS, playToneBurst } from '../lib/alarmAudio';
 import { formatMissionLabel } from '../lib/missionLabels';
-import { PRESET_BLOCKED_APPS } from '../lib/nativeBlocker';
+import { PRESET_BLOCKED_APPS, scheduleAlarm } from '../lib/nativeBlocker';
 import {
   AlarmSound,
   BlockDurationMode,
@@ -179,6 +180,7 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
   const [sabotage, setSabotage] = useState(false);
   const [customDare, setCustomDare] = useState('');
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const toggleApp = (pkg: string) => {
     setSelectedApps((prev) =>
@@ -205,9 +207,12 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
   const handleSave = async () => {
     if (missions.length === 0) return;
     setSaving(true);
+    setSaveError(null);
     try {
-      const hour = Math.min(23, Math.max(0, parseInt(hourStr, 10) || 7));
-      const minute = Math.min(59, Math.max(0, parseInt(minuteStr, 10) || 0));
+      const parsedH = parseInt(hourStr, 10);
+      const parsedM = parseInt(minuteStr, 10);
+      const hour = Number.isNaN(parsedH) ? 7 : Math.min(23, Math.max(0, parsedH));
+      const minute = Number.isNaN(parsedM) ? 0 : Math.min(59, Math.max(0, parsedM));
 
       const loser_rule: LoserRule =
         loserRuleType === 'smart_group_size'
@@ -282,23 +287,31 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
       }
       punishments.push({ type: 'points_penalty', elo_loss: 20, break_streak: true });
 
-      await api.createAlarm(roomId, {
+      const created = await api.createAlarm(roomId, {
         title: title.trim() || 'WakeRace Alarm',
         hour,
         minute,
-        repeat_days: [1, 2, 3, 4, 5],
+        repeat_days: [0, 1, 2, 3, 4, 5, 6],
         timezone_mode: 'local_time',
         sound,
         fade_in_secs: 15,
-        lock_window_minutes: Math.max(0, parseInt(lockMins, 10) || 30),
+        lock_window_minutes: Math.max(0, parseInt(lockMins, 10) || 0),
         race_timeout_minutes: Math.max(1, parseInt(timeoutMins, 10) || 15),
         wake_up_check_minutes: 5,
         missions,
         loser_rule,
         punishments,
       });
+      await scheduleAlarm(created.id, created.title, created.hour, created.minute).catch(() => {});
       onSaved();
       onClose();
+    } catch (e: any) {
+      setSaveError(
+        e?.message ||
+          (lang === 'sr'
+            ? 'Greška pri čuvanju alarma — proveri internet vezu sa serverom.'
+            : 'Failed to save alarm — check server connection and try again.')
+      );
     } finally {
       setSaving(false);
     }
@@ -618,12 +631,32 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
             placeholderTextColor={COLORS.textDim}
           />
 
+          {saveError && (
+            <View
+              style={{
+                backgroundColor: COLORS.crimsonSoft,
+                borderColor: COLORS.crimson,
+                borderWidth: 1,
+                borderRadius: 12,
+                padding: 12,
+              }}
+            >
+              <Text style={{ color: COLORS.crimson, fontSize: 13, fontWeight: '800' }}>
+                {saveError}
+              </Text>
+            </View>
+          )}
+
           <SpringButton
             style={[UI.primaryBtn, { marginTop: 12 }]}
             onPress={handleSave}
             disabled={saving}
           >
-            <Text style={UI.primaryBtnText}>{t.builder.saveAlarm}</Text>
+            {saving ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={UI.primaryBtnText}>{t.builder.saveAlarm}</Text>
+            )}
           </SpringButton>
         </ScrollView>
       </View>

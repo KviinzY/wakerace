@@ -75,4 +75,8 @@ export async function requestPermission(_kind: string): Promise<boolean> {
   return true;
 }
 
+export async function downloadAndInstallUpdate(_apkUrl: string): Promise<boolean> {
+  return false;
+}
+
 export async function triggerHaptic(_kind: 'light' | 'heavy' | 'success'): Promise<void> {}

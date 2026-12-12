@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { Accelerometer, Pedometer } from 'expo-sensors';
 import * as Location from 'expo-location';
 import { Footprints, MapPin, Smartphone } from 'lucide-react-native';
@@ -126,14 +126,6 @@ export function SensorRunner({ kind, target, onProgress, onComplete }: Props) {
       <View style={styles.track}>
         <View style={[styles.fill, { width: `${pct}%` }]} />
       </View>
-      <TouchableOpacity
-        style={[UI.secondaryBtn, { marginTop: 14 }]}
-        onPress={() => bump(val + Math.max(1, Math.ceil(target / 4)))}
-      >
-        <Text style={UI.secondaryBtnText}>
-          Simulate +{Math.max(1, Math.ceil(target / 4))} (Test)
-        </Text>
-      </TouchableOpacity>
     </View>
   );
 }

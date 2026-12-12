@@ -213,6 +213,15 @@ export async function requestPermission(kind: string): Promise<boolean> {
   return false;
 }
 
+export async function downloadAndInstallUpdate(apkUrl: string): Promise<boolean> {
+  try {
+    if (Platform.OS === 'android' && AndroidBlocker?.downloadAndInstallUpdate) {
+      return Boolean(await AndroidBlocker.downloadAndInstallUpdate(apkUrl));
+    }
+  } catch {}
+  return false;
+}
+
 export async function triggerHaptic(kind: 'light' | 'heavy' | 'success'): Promise<void> {
   try {
     if (kind === 'success') {

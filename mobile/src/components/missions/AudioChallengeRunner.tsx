@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { Mic, Volume2 } from 'lucide-react-native';
 import { COLORS, UI } from '../../theme';
 import { useI18n } from '../../i18n';
@@ -26,7 +26,6 @@ export function AudioChallengeRunner({
   const [level, setLevel] = useState(0);
   const [holdSec, setHoldSec] = useState(0);
   const [claps, setClaps] = useState(0);
-  const [simHolding, setSimHolding] = useState(false);
   const completedRef = useRef(false);
 
   const isCountMode = mode === 'clap_count';
@@ -110,24 +109,6 @@ export function AudioChallengeRunner({
     };
   }, [isCountMode, targetVal]);
 
-  // Practice hold simulation timer
-  useEffect(() => {
-    if (!simHolding || isCountMode) return;
-    const id = setInterval(() => {
-      setLevel(82);
-      setHoldSec((prev) => {
-        const next = +(prev + 0.2).toFixed(1);
-        onProgress(Math.min(100, Math.round((next / targetVal) * 100)));
-        if (next >= targetVal && !completedRef.current) {
-          completedRef.current = true;
-          onComplete();
-        }
-        return next;
-      });
-    }, 200);
-    return () => clearInterval(id);
-  }, [simHolding, isCountMode, targetVal]);
-
   const title =
     mode === 'hairdryer_noise'
       ? t.missions.audio_hairdryer_noise
@@ -170,35 +151,6 @@ export function AudioChallengeRunner({
       <View style={styles.progressTrack}>
         <View style={[styles.progressFill, { width: `${pct}%` }]} />
       </View>
-
-      {isCountMode ? (
-        <TouchableOpacity
-          style={[UI.secondaryBtn, { marginTop: 12 }]}
-          onPress={() => {
-            const next = claps + 1;
-            setClaps(next);
-            setLevel(90);
-            onProgress(Math.min(100, Math.round((next / targetVal) * 100)));
-            if (next >= targetVal && !completedRef.current) {
-              completedRef.current = true;
-              onComplete();
-            }
-          }}
-        >
-          <Text style={UI.secondaryBtnText}>+1 Clap (Test)</Text>
-        </TouchableOpacity>
-      ) : (
-        <TouchableOpacity
-          style={[UI.secondaryBtn, { marginTop: 12 }]}
-          onPressIn={() => setSimHolding(true)}
-          onPressOut={() => {
-            setSimHolding(false);
-            setLevel(0);
-          }}
-        >
-          <Text style={UI.secondaryBtnText}>{t.race.practiceMicBtn}</Text>
-        </TouchableOpacity>
-      )}
     </View>
   );
 }

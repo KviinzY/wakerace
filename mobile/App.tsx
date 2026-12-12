@@ -1,13 +1,31 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StatusBar, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  AppState,
+  Linking,
+  Modal,
+  Platform,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Home, Settings, ShieldAlert, Users } from 'lucide-react-native';
-import { COLORS } from './src/theme';
+import { Download, Home, Settings, ShieldAlert, Users } from 'lucide-react-native';
+import { COLORS, UI } from './src/theme';
 import { I18nProvider, useI18n } from './src/i18n';
 import { ApiClient } from './src/lib/api';
+import { AppUpdateInfo, checkForAppUpdate } from './src/lib/autoUpdater';
 import { WakeRaceSocket } from './src/lib/ws';
-import { startAppBlock, stopAppBlock } from './src/lib/nativeBlocker';
+import {
+  downloadAndInstallUpdate,
+  getPermissionsStatus,
+  scheduleAlarm,
+  startAppBlock,
+  stopAlarmRinging,
+  stopAppBlock,
+} from './src/lib/nativeBlocker';
 import {
   ActivePunishment,
   newUuid,
@@ -18,7 +36,8 @@ import {
   UserProfile,
 } from './src/lib/types';
 import { TopographicBackdrop } from './src/components/TopographicBackdrop';
-import { FadeSlideView, SlidingTabBar } from './src/components/Motion';
+import { FadeSlideView, SlidingTabBar, SpringButton } from './src/components/Motion';
+import { PermissionsGateScreen } from './src/screens/PermissionsGateScreen';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { RoomsScreen } from './src/screens/RoomsScreen';
@@ -42,8 +61,12 @@ function WakeRaceShell() {
   const [builderRoomId, setBuilderRoomId] = useState<string | null>(null);
 
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
+  const [allAlarms, setAllAlarms] = useState<SharedAlarm[]>([]);
   const [punishments, setPunishments] = useState<ActivePunishment[]>([]);
   const [simulating, setSimulating] = useState(false);
+  const [permissionsReady, setPermissionsReady] = useState(Platform.OS !== 'android');
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
+  const [downloadingUpdate, setDownloadingUpdate] = useState(false);
 
   const [ringingState, setRingingState] = useState<{
     race: RaceSummary;
@@ -57,6 +80,39 @@ function WakeRaceShell() {
 
   const api = useMemo(() => new ApiClient(serverUrl, token), [serverUrl, token]);
   const wsRef = useRef<WakeRaceSocket | null>(null);
+  const triggeredAlarmsRef = useRef<Set<string>>(new Set());
+
+  // Check mandatory Android permissions + available GitHub APK updates
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+
+    const verifyPerms = () => {
+      getPermissionsStatus()
+        .then((res) => {
+          const ok =
+            res.camera &&
+            res.microphone &&
+            res.notifications &&
+            res.exactAlarm &&
+            res.usageStats &&
+            res.overlay;
+          setPermissionsReady(ok);
+        })
+        .catch(() => {});
+    };
+
+    verifyPerms();
+    checkForAppUpdate()
+      .then((info) => {
+        if (info?.available) setUpdateInfo(info);
+      })
+      .catch(() => {});
+
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') verifyPerms();
+    });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     AsyncStorage.multiGet(['wakerace_server_url', 'wakerace_token'])
@@ -95,6 +151,20 @@ function WakeRaceShell() {
       setPunishments(p);
       setUser(me);
 
+      // Sync all room alarms into foreground watcher + native Android AlarmManager
+      const roomDetails = await Promise.all(r.map((rm) => api.getRoom(rm.id).catch(() => null)));
+      const collectedAlarms: SharedAlarm[] = [];
+      for (const det of roomDetails) {
+        if (!det) continue;
+        for (const a of det.alarms) {
+          if (a.enabled) {
+            collectedAlarms.push(a);
+            scheduleAlarm(a.id, a.title, a.hour, a.minute).catch(() => {});
+          }
+        }
+      }
+      setAllAlarms(collectedAlarms);
+
       for (const item of p) {
         if (item.config.type === 'phone_lockdown' && item.status === 'active') {
           const untilMs = item.expires_at ? new Date(item.expires_at).getTime() : 0;
@@ -130,6 +200,37 @@ function WakeRaceShell() {
     wsRef.current = sock;
     return () => sock.close();
   }, [token, serverUrl]);
+
+  // Real-time alarm clock watcher: fires SharedAlarms at exact HH:MM (solo or multiplayer)
+  useEffect(() => {
+    if (!token || !user || allAlarms.length === 0) return;
+
+    const tick = async () => {
+      if (ringingState || liveRaceState) return;
+      const now = new Date();
+      const hh = now.getHours();
+      const mm = now.getMinutes();
+      const dayKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}-${hh}:${mm}`;
+
+      for (const alarm of allAlarms) {
+        if (!alarm.enabled) continue;
+        if (alarm.hour === hh && alarm.minute === mm) {
+          const triggerKey = `${alarm.id}-${dayKey}`;
+          if (triggeredAlarmsRef.current.has(triggerKey)) continue;
+          triggeredAlarmsRef.current.add(triggerKey);
+          try {
+            const race = await api.startRace(alarm.room_id, alarm.id);
+            setRingingState({ race, alarm });
+            break;
+          } catch {}
+        }
+      }
+    };
+
+    void tick();
+    const id = setInterval(() => void tick(), 3000);
+    return () => clearInterval(id);
+  }, [token, user, allAlarms, ringingState, liveRaceState]);
 
   useEffect(() => {
     if (selectedRoomId) wsRef.current?.subscribeRoom(selectedRoomId);
@@ -215,6 +316,10 @@ function WakeRaceShell() {
     setTab('rooms');
   };
 
+  if (!permissionsReady) {
+    return <PermissionsGateScreen onAllGranted={() => setPermissionsReady(true)} />;
+  }
+
   if (!token || !user) {
     return (
       <AuthScreen
@@ -239,6 +344,7 @@ function WakeRaceShell() {
         onDismiss={async () => {
           const current = ringingState;
           setRingingState(null);
+          await stopAlarmRinging().catch(() => {});
           const updated = await api.dismissAlarm(current.race.id).catch(() => current.race);
           setLiveRaceState({ race: updated, alarm: current.alarm });
         }}
@@ -391,6 +497,45 @@ function WakeRaceShell() {
           }}
         />
       )}
+
+      {updateInfo && (
+        <Modal visible transparent animationType="fade">
+          <View style={styles.updateBackdrop}>
+            <View style={[UI.cardElevated, styles.updateCard]}>
+              <Download size={28} color={COLORS.mint} />
+              <Text style={styles.updateTitle}>
+                {t.update.availableTitle} (v{updateInfo.version})
+              </Text>
+              <Text style={styles.updateDesc}>{t.update.availableDesc}</Text>
+              <SpringButton
+                style={[UI.mintBtn, { width: '100%' }]}
+                disabled={downloadingUpdate}
+                onPress={async () => {
+                  if (!updateInfo.apkUrl) {
+                    Linking.openURL(updateInfo.releaseUrl).catch(() => {});
+                    return;
+                  }
+                  setDownloadingUpdate(true);
+                  const started = await downloadAndInstallUpdate(updateInfo.apkUrl);
+                  setDownloadingUpdate(false);
+                  if (!started) {
+                    Linking.openURL(updateInfo.apkUrl).catch(() => {});
+                  }
+                }}
+              >
+                {downloadingUpdate ? (
+                  <ActivityIndicator color="#041A13" />
+                ) : (
+                  <Text style={UI.mintBtnText}>{t.update.installBtn}</Text>
+                )}
+              </SpringButton>
+              <SpringButton style={UI.secondaryBtn} onPress={() => setUpdateInfo(null)}>
+                <Text style={UI.secondaryBtnText}>{t.update.laterBtn}</Text>
+              </SpringButton>
+            </View>
+          </View>
+        </Modal>
+      )}
     </View>
   );
 }
@@ -489,4 +634,19 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     backgroundColor: 'transparent',
   },
+  updateBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.72)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  updateCard: {
+    width: '100%',
+    maxWidth: 360,
+    alignItems: 'center',
+    gap: 12,
+  },
+  updateTitle: { color: COLORS.text, fontSize: 18, fontWeight: '900', textAlign: 'center' },
+  updateDesc: { color: COLORS.textMuted, fontSize: 13, textAlign: 'center', lineHeight: 19 },
 });

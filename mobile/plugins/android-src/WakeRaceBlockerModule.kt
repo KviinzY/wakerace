@@ -9,14 +9,20 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Calendar
 
 class WakeRaceBlockerModule(private val reactCtx: ReactApplicationContext) :
@@ -142,12 +148,79 @@ class WakeRaceBlockerModule(private val reactCtx: ReactApplicationContext) :
                 Uri.parse("package:${reactCtx.packageName}")
             )
             "exact_alarm" -> if (Build.VERSION.SDK_INT >= 31) {
-                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                Intent(
+                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    Uri.parse("package:${reactCtx.packageName}")
+                )
             } else null
             else -> null
         }
         intent?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (intent != null) reactCtx.startActivity(intent)
         promise.resolve(true)
+    }
+
+    @ReactMethod
+    fun downloadAndInstallUpdate(apkUrl: String, promise: Promise) {
+        Thread {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    !reactCtx.packageManager.canRequestPackageInstalls()
+                ) {
+                    val permIntent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${reactCtx.packageName}")
+                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                    reactCtx.startActivity(permIntent)
+                    promise.resolve(false)
+                    return@Thread
+                }
+
+                var currentUrl = apkUrl
+                var conn: HttpURLConnection
+                var redirects = 0
+                while (true) {
+                    conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 20000
+                        readTimeout = 60000
+                        setRequestProperty("User-Agent", "WakeRace-Updater")
+                    }
+                    val code = conn.responseCode
+                    if (code in 300..399 && redirects < 6) {
+                        val nextLoc = conn.getHeaderField("Location") ?: break
+                        conn.disconnect()
+                        currentUrl = nextLoc
+                        redirects++
+                    } else {
+                        break
+                    }
+                }
+
+                val dir = reactCtx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: reactCtx.cacheDir
+                if (!dir.exists()) dir.mkdirs()
+                val outFile = File(dir, "WakeRace-update.apk")
+                conn.inputStream.use { input ->
+                    FileOutputStream(outFile).use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                conn.disconnect()
+
+                val apkUri = FileProvider.getUriForFile(
+                    reactCtx,
+                    "${reactCtx.packageName}.fileprovider",
+                    outFile
+                )
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(apkUri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                reactCtx.startActivity(installIntent)
+                promise.resolve(true)
+            } catch (e: Exception) {
+                promise.reject("UPDATE_FAILED", e.message ?: "Failed to download APK", e)
+            }
+        }.start()
     }
 }

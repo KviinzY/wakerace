@@ -29,7 +29,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...config,
     name: 'WakeRace',
     slug: 'wakerace',
-    version: '1.0.0',
+    version: '1.1.0',
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'dark',
@@ -52,7 +52,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       adaptiveIcon: {
         foregroundImage: './assets/android-icon-foreground.png',
         backgroundImage: './assets/android-icon-background.png',
-        backgroundColor: '#070911',
+        backgroundColor: '#05060D',
       },
       permissions: [
         'CAMERA',
@@ -67,6 +67,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         'FOREGROUND_SERVICE_MEDIA_PLAYBACK',
         'SYSTEM_ALERT_WINDOW',
         'PACKAGE_USAGE_STATS',
+        'REQUEST_INSTALL_PACKAGES',
         'WAKE_LOCK',
         'VIBRATE',
       ],

@@ -58,13 +58,6 @@ export function BarcodeQrRunner({ label, expectedCode, onComplete }: Props) {
           </View>
         )}
       </View>
-
-      <TouchableOpacity
-        style={[UI.secondaryBtn, { marginTop: 12 }]}
-        onPress={() => handleCode(expectedCode?.trim() || 'WAKERACE-VERIFIED-ITEM')}
-      >
-        <Text style={UI.secondaryBtnText}>Simulate Barcode Scan (Test)</Text>
-      </TouchableOpacity>
     </View>
   );
 }

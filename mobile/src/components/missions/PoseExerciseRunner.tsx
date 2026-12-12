@@ -1,11 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Accelerometer } from 'expo-sensors';
-import { Activity, Camera, CheckCircle2, ShieldAlert } from 'lucide-react-native';
+import { Activity, Camera, ShieldAlert } from 'lucide-react-native';
 import { COLORS, UI } from '../../theme';
 import { useI18n } from '../../i18n';
 import { playRepChime } from '../../lib/alarmAudio';
+import { buildPoseCameraHtml } from '../../lib/nativeAiCameraHtml';
 import {
   createInitialPoseState,
   Landmark2D,
@@ -15,7 +15,8 @@ import {
   stepPoseTracker,
 } from '../../lib/poseMath';
 import { PoseExerciseKind } from '../../lib/types';
-import { SpringButton } from '../Motion';
+
+const NativeWebView = Platform.OS === 'web' ? null : require('react-native-webview').WebView;
 
 interface Props {
   exercise: PoseExerciseKind;
@@ -82,25 +83,29 @@ function feedbackLabel(
 export function PoseExerciseRunner({
   exercise,
   target,
-  isSimulation = false,
   onProgress,
   onComplete,
 }: Props) {
   const { t, lang } = useI18n();
-  const [permission, requestPermission] = useCameraPermissions();
   const [count, setCount] = useState(0);
   const [phase, setPhase] = useState<PosePhase>('disarmed');
   const [viewMode, setViewMode] = useState<PoseViewMode>('none');
   const [feedbackCode, setFeedbackCode] = useState<PoseFeedbackCode>('body_not_visible');
   const [armPct, setArmPct] = useState(0);
-  const [statusMsg, setStatusMsg] = useState('Initializing AI pose camera...');
+  const [statusMsg, setStatusMsg] = useState(
+    lang === 'sr' ? 'Pokretanje AI kamere...' : 'Initializing AI pose camera...'
+  );
   const [cameraReady, setCameraReady] = useState(false);
 
   const trackerRef = useRef(createInitialPoseState());
   const completedRef = useRef(false);
+  const prevCountRef = useRef(0);
   const videoRef = useRef<any>(null);
   const canvasRef = useRef<any>(null);
+  const webViewRef = useRef<any>(null);
   const cameraMovingUntilRef = useRef(0);
+
+  const poseHtml = useMemo(() => buildPoseCameraHtml(exercise), [exercise]);
 
   const reportCount = (nextCount: number) => {
     setCount(nextCount);
@@ -115,6 +120,7 @@ export function PoseExerciseRunner({
   useEffect(() => {
     trackerRef.current = createInitialPoseState();
     completedRef.current = false;
+    prevCountRef.current = 0;
     setCount(0);
     setPhase('disarmed');
     setViewMode('none');
@@ -144,8 +150,11 @@ export function PoseExerciseRunner({
       Accelerometer.setUpdateInterval(120);
       sub = Accelerometer.addListener(({ x, y, z }) => {
         const mag = Math.hypot(x, y, z);
-        if (Math.abs(mag - 1.0) > 0.18) {
+        if (Math.abs(mag - 1.0) > 0.22) {
           cameraMovingUntilRef.current = Date.now() + 1000;
+          webViewRef.current?.injectJavaScript(
+            'window.__setCameraMoving && window.__setCameraMoving(true); true;'
+          );
         }
       });
     } catch {}
@@ -154,10 +163,7 @@ export function PoseExerciseRunner({
 
   // Web live MediaPipe PoseLandmarker camera pipeline
   useEffect(() => {
-    if (Platform.OS !== 'web') {
-      setStatusMsg('Place phone steady on floor/wall facing your full body');
-      return;
-    }
+    if (Platform.OS !== 'web') return;
 
     let cancelled = false;
     let stream: MediaStream | null = null;
@@ -167,7 +173,7 @@ export function PoseExerciseRunner({
     async function initWebPose() {
       try {
         if (!navigator.mediaDevices?.getUserMedia) {
-          setStatusMsg('Camera unavailable in this browser — use Simulate Rep below to test.');
+          setStatusMsg('Camera unavailable in this browser.');
           return;
         }
         stream = await navigator.mediaDevices.getUserMedia({
@@ -294,7 +300,7 @@ export function PoseExerciseRunner({
         };
         rafId = requestAnimationFrame(loop);
       } catch {
-        setStatusMsg('Camera / AI model offline — use Simulate Rep below to test.');
+        setStatusMsg('Camera / AI model failed to load — check camera permissions.');
       }
     }
 
@@ -306,6 +312,28 @@ export function PoseExerciseRunner({
       landmarker?.close?.();
     };
   }, [exercise, target]);
+
+  const handleNativeMessage = (event: any) => {
+    try {
+      const msg = JSON.parse(event.nativeEvent.data);
+      if (msg.type === 'ready' || msg.type === 'model_ready') {
+        setCameraReady(true);
+      } else if (msg.type === 'error') {
+        setStatusMsg(msg.message || 'Camera AI error');
+      } else if (msg.type === 'pose') {
+        setCameraReady(true);
+        setPhase(msg.phase || 'disarmed');
+        setViewMode(msg.viewMode || 'none');
+        if (msg.feedbackCode) setFeedbackCode(msg.feedbackCode);
+        setArmPct(msg.armPct ?? 0);
+        if (typeof msg.reps === 'number' && msg.reps > prevCountRef.current) {
+          prevCountRef.current = msg.reps;
+          playRepChime();
+          reportCount(msg.reps);
+        }
+      }
+    } catch {}
+  };
 
   const title =
     exercise === 'pushups'
@@ -387,59 +415,65 @@ export function PoseExerciseRunner({
               </View>
             )}
           </View>
-        ) : permission?.granted ? (
-          <CameraView style={StyleSheet.absoluteFill} facing="front" />
         ) : (
-          <SpringButton style={styles.placeholder} onPress={requestPermission}>
-            <Camera size={28} color={COLORS.primary} />
-            <Text style={styles.statusText}>Tap to grant Camera Permission</Text>
-          </SpringButton>
+          <View style={styles.webCamWrap}>
+            {NativeWebView && (
+              <NativeWebView
+                ref={webViewRef}
+                source={{ html: poseHtml, baseUrl: 'https://kviinzy.github.io/wakerace/' }}
+                style={StyleSheet.absoluteFill}
+                javaScriptEnabled
+                domStorageEnabled
+                allowsInlineMediaPlayback
+                mediaPlaybackRequiresUserAction={false}
+                mediaCapturePermissionGrantType="grant"
+                originWhitelist={['*']}
+                onMessage={handleNativeMessage}
+              />
+            )}
+            {cameraReady && isArmed && viewMode !== 'none' && (
+              <View style={styles.viewBadge}>
+                <Text style={styles.viewBadgeText}>
+                  {viewMode === 'front'
+                    ? lang === 'sr'
+                      ? 'SPREDA ZAKLJUČANO'
+                      : 'FRONT VIEW LOCKED'
+                    : lang === 'sr'
+                      ? 'SA STRANE ZAKLJUČANO'
+                      : 'SIDE VIEW LOCKED'}
+                </Text>
+              </View>
+            )}
+          </View>
         )}
       </View>
 
       {/* Live Anti-Cheat Coaching Badge */}
-      {cameraReady && (
-        <View
-          style={[
-            styles.coachBox,
-            {
-              borderColor: coachColor,
-              backgroundColor: isArmed
-                ? COLORS.mintSoft
-                : isArming
-                  ? COLORS.amberSoft
-                  : COLORS.crimsonSoft,
-            },
-          ]}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <ShieldAlert size={15} color={coachColor} />
-            <Text style={{ color: coachColor, fontSize: 12, fontWeight: '800', flex: 1 }}>
-              {feedbackLabel(feedbackCode, lang, exercise)}
-            </Text>
-          </View>
-          {isArming && (
-            <View style={styles.armTrack}>
-              <View style={[styles.armFill, { width: `${armPct}%` }]} />
-            </View>
-          )}
+      <View
+        style={[
+          styles.coachBox,
+          {
+            borderColor: coachColor,
+            backgroundColor: isArmed
+              ? COLORS.mintSoft
+              : isArming
+                ? COLORS.amberSoft
+                : COLORS.crimsonSoft,
+          },
+        ]}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <ShieldAlert size={15} color={coachColor} />
+          <Text style={{ color: coachColor, fontSize: 12, fontWeight: '800', flex: 1 }}>
+            {feedbackLabel(feedbackCode, lang, exercise)}
+          </Text>
         </View>
-      )}
-
-      {!cameraReady && <Text style={styles.hint}>{statusMsg}</Text>}
-
-      {(!cameraReady || isSimulation) && (
-        <SpringButton
-          style={[UI.secondaryBtn, { marginTop: 10 }]}
-          onPress={() => {
-            playRepChime();
-            reportCount(count + 1);
-          }}
-        >
-          <CheckCircle2 size={16} color={COLORS.mint} />
-          <Text style={UI.secondaryBtnText}>{t.race.practiceRepBtn}</Text>
-        </SpringButton>
-      )}
+        {isArming && (
+          <View style={styles.armTrack}>
+            <View style={[styles.armFill, { width: `${armPct}%` }]} />
+          </View>
+        )}
+      </View>
     </View>
   );
 }
@@ -462,7 +496,7 @@ const styles = StyleSheet.create({
   },
   progressFill: { height: '100%', backgroundColor: COLORS.mint, borderRadius: 99 },
   cameraBox: {
-    height: 220,
+    height: Platform.OS === 'web' ? 230 : 280,
     borderRadius: 14,
     overflow: 'hidden',
     backgroundColor: '#05070D',
@@ -505,5 +539,4 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   viewBadgeText: { color: COLORS.mint, fontSize: 10, fontWeight: '900', letterSpacing: 0.7 },
-  hint: { color: COLORS.textDim, fontSize: 12, marginTop: 8, textAlign: 'center' },
 });

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { LightSensor } from 'expo-sensors';
 import { Sun } from 'lucide-react-native';
 import { COLORS, UI } from '../../theme';
@@ -16,7 +16,6 @@ export function LightSensorRunner({ minLux, durationSecs, onProgress, onComplete
   const { t } = useI18n();
   const [lux, setLux] = useState(0);
   const [held, setHeld] = useState(0);
-  const [simBright, setSimBright] = useState(false);
   const doneRef = useRef(false);
 
   const target = Math.max(3, durationSecs);
@@ -36,8 +35,7 @@ export function LightSensorRunner({ minLux, durationSecs, onProgress, onComplete
   useEffect(() => {
     const id = setInterval(() => {
       if (doneRef.current) return;
-      const activeLux = simBright ? minLux + 180 : lux;
-      if (activeLux >= minLux) {
+      if (lux >= minLux) {
         setHeld((prev) => {
           const next = +(prev + 0.25).toFixed(2);
           onProgress(Math.min(100, Math.round((next / target) * 100)));
@@ -50,7 +48,7 @@ export function LightSensorRunner({ minLux, durationSecs, onProgress, onComplete
       }
     }, 250);
     return () => clearInterval(id);
-  }, [lux, simBright, minLux, target]);
+  }, [lux, minLux, target]);
 
   const pct = Math.min(100, Math.round((held / target) * 100));
 
@@ -64,18 +62,11 @@ export function LightSensorRunner({ minLux, durationSecs, onProgress, onComplete
         </Text>
       </View>
       <Text style={styles.sub}>
-        Current Light: {simBright ? minLux + 180 : lux} lux (need {minLux}+ lux — turn on room lights or step into daylight!)
+        Current Light: {lux} lux (need {minLux}+ lux — turn on room lights or step into daylight!)
       </Text>
       <View style={styles.track}>
         <View style={[styles.fill, { width: `${pct}%` }]} />
       </View>
-      <TouchableOpacity
-        style={[UI.secondaryBtn, { marginTop: 12 }]}
-        onPressIn={() => setSimBright(true)}
-        onPressOut={() => setSimBright(false)}
-      >
-        <Text style={UI.secondaryBtnText}>{t.race.practiceLightBtn}</Text>
-      </TouchableOpacity>
     </View>
   );
 }

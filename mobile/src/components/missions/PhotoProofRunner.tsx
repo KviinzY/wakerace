@@ -1,17 +1,19 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Camera, CheckCircle2, ScanSearch, Sparkles } from 'lucide-react-native';
 import { COLORS, UI } from '../../theme';
 import { useI18n } from '../../i18n';
 import { playRepChime } from '../../lib/alarmAudio';
 import { ApiClient } from '../../lib/api';
+import { buildPhotoCameraHtml } from '../../lib/nativeAiCameraHtml';
 import {
   DetectedObject,
   findBestPresetMatch,
   PRESET_TARGET_LABELS,
 } from '../../lib/photoVerify';
 import { PhotoPreset, VerificationMode } from '../../lib/types';
+
+const NativeWebView = Platform.OS === 'web' ? null : require('react-native-webview').WebView;
 
 interface Props {
   api: ApiClient;
@@ -34,7 +36,6 @@ export function PhotoProofRunner({
   onComplete,
 }: Props) {
   const { t, lang } = useI18n();
-  const [permission, requestPermission] = useCameraPermissions();
   const [submitting, setSubmitting] = useState(false);
   const [waitingProofId, setWaitingProofId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -44,14 +45,15 @@ export function PhotoProofRunner({
   const [topOtherLabel, setTopOtherLabel] = useState<string | null>(null);
   const [steadyPct, setSteadyPct] = useState(0);
 
-  const cameraRef = useRef<any>(null);
   const videoRef = useRef<any>(null);
   const canvasRef = useRef<any>(null);
+  const webViewRef = useRef<any>(null);
   const autoTriggeredRef = useRef(false);
   const submittingRef = useRef(false);
   const recentMatchRef = useRef<{ label: string; confidence: number; seenAtMs: number } | null>(null);
 
   const supportsLiveObjectScan = (PRESET_TARGET_LABELS[preset] ?? []).length > 0;
+  const photoHtml = useMemo(() => buildPhotoCameraHtml(preset), [preset]);
 
   useEffect(() => {
     autoTriggeredRef.current = false;
@@ -88,51 +90,13 @@ export function PhotoProofRunner({
     };
   }, []);
 
-  const captureAndSubmit = useCallback(
-    async (explicitAi?: { label: string; confidence: number }) => {
+  const submitBase64Proof = useCallback(
+    async (base64: string, clientAi?: { label: string; confidence: number }) => {
       if (submittingRef.current) return;
       submittingRef.current = true;
       setSubmitting(true);
       setErrorMsg(null);
       try {
-        let base64 = '';
-        if (Platform.OS === 'web') {
-          const v = videoRef.current as HTMLVideoElement | null;
-          if (v && cameraReady && v.videoWidth > 0) {
-            const canvas = document.createElement('canvas');
-            canvas.width = 480;
-            canvas.height = 360;
-            const ctx = canvas.getContext('2d');
-            ctx?.drawImage(v, 0, 0, 480, 360);
-            base64 = canvas.toDataURL('image/jpeg', 0.7).split('base64,')[1] || '';
-          } else {
-            const canvas = document.createElement('canvas');
-            canvas.width = 320;
-            canvas.height = 200;
-            const ctx = canvas.getContext('2d');
-            if (ctx) {
-              ctx.fillStyle = '#18181B';
-              ctx.fillRect(0, 0, 320, 200);
-              ctx.fillStyle = '#10B981';
-              ctx.font = 'bold 18px sans-serif';
-              ctx.fillText('WakeRace Live Proof', 40, 95);
-              ctx.fillStyle = '#A1A1AA';
-              ctx.font = '12px sans-serif';
-              ctx.fillText(new Date().toISOString(), 40, 125);
-            }
-            base64 = canvas.toDataURL('image/jpeg', 0.7).split('base64,')[1] || 'dGVzdA==';
-          }
-        } else if (cameraRef.current?.takePictureAsync) {
-          const pic = await cameraRef.current.takePictureAsync({ base64: true, quality: 0.55 });
-          base64 = pic.base64 || '';
-        }
-
-        const recent =
-          recentMatchRef.current && Date.now() - recentMatchRef.current.seenAtMs <= 2000
-            ? { label: recentMatchRef.current.label, confidence: recentMatchRef.current.confidence }
-            : undefined;
-        const clientAi = explicitAi ?? recent;
-
         const res = await api.submitPhotoProof(raceId, stepIndex, base64, 'image/jpeg', clientAi);
         if (res.auto_resolved) {
           if (res.proof.status === 'approved') {
@@ -154,13 +118,44 @@ export function PhotoProofRunner({
         setSubmitting(false);
       }
     },
-    [api, cameraReady, onComplete, raceId, stepIndex]
+    [api, onComplete, raceId, stepIndex]
+  );
+
+  const captureAndSubmit = useCallback(
+    async (explicitAi?: { label: string; confidence: number }) => {
+      if (Platform.OS !== 'web') {
+        webViewRef.current?.injectJavaScript('window.__captureNow && window.__captureNow(); true;');
+        return;
+      }
+
+      let base64 = '';
+      const v = videoRef.current as HTMLVideoElement | null;
+      if (v && cameraReady && v.videoWidth > 0) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 480;
+        canvas.height = 360;
+        const ctx = canvas.getContext('2d');
+        ctx?.drawImage(v, 0, 0, 480, 360);
+        base64 = canvas.toDataURL('image/jpeg', 0.7).split('base64,')[1] || '';
+      }
+      if (!base64) {
+        setErrorMsg(lang === 'sr' ? 'Kamera još nije spremna.' : 'Camera frame not ready yet.');
+        return;
+      }
+
+      const recent =
+        recentMatchRef.current && Date.now() - recentMatchRef.current.seenAtMs <= 2000
+          ? { label: recentMatchRef.current.label, confidence: recentMatchRef.current.confidence }
+          : undefined;
+      await submitBase64Proof(base64, explicitAi ?? recent);
+    },
+    [cameraReady, lang, submitBase64Proof]
   );
 
   const captureRef = useRef(captureAndSubmit);
   captureRef.current = captureAndSubmit;
 
-  // Live MediaPipe ObjectDetector pipeline on Web for Made Bed, Water, Toothbrush, Sink
+  // Live MediaPipe ObjectDetector pipeline on Web
   useEffect(() => {
     if (Platform.OS !== 'web' || !cameraReady || !supportsLiveObjectScan || waitingProofId) {
       return;
@@ -309,6 +304,38 @@ export function PhotoProofRunner({
     };
   }, [cameraReady, preset, supportsLiveObjectScan, waitingProofId]);
 
+  const handleNativeMessage = (event: any) => {
+    try {
+      const msg = JSON.parse(event.nativeEvent.data);
+      if (msg.type === 'ready') {
+        setCameraReady(true);
+      } else if (msg.type === 'error') {
+        setErrorMsg(msg.message || 'Camera error');
+      } else if (msg.type === 'scan') {
+        setCameraReady(true);
+        setAiStatus(msg.status || 'scanning');
+        setSteadyPct(msg.steadyPct ?? 0);
+        if (msg.label && msg.score) {
+          setMatchedInfo({ label: msg.label, score: msg.score });
+          setTopOtherLabel(null);
+        } else {
+          setMatchedInfo(null);
+          setTopOtherLabel(msg.otherLabel || null);
+        }
+      } else if (msg.type === 'captured' && msg.base64) {
+        if (!autoTriggeredRef.current && msg.label && msg.confidence) {
+          autoTriggeredRef.current = true;
+          playRepChime();
+        }
+        const clientAi =
+          msg.label && msg.confidence
+            ? { label: msg.label, confidence: msg.confidence }
+            : undefined;
+        void submitBase64Proof(msg.base64, clientAi);
+      }
+    } catch {}
+  };
+
   const promptLabel =
     preset === 'made_bed'
       ? t.missions.photo_made_bed
@@ -403,17 +430,27 @@ export function PhotoProofRunner({
                   </View>
                 )}
               </View>
-            ) : permission?.granted ? (
-              <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing="back" />
             ) : (
-              <TouchableOpacity style={styles.center} onPress={requestPermission}>
-                <Camera size={28} color={COLORS.cyan} />
-                <Text style={styles.subText}>Tap to enable Camera</Text>
-              </TouchableOpacity>
+              <View style={{ flex: 1, position: 'relative' }}>
+                {NativeWebView && (
+                  <NativeWebView
+                    ref={webViewRef}
+                    source={{ html: photoHtml, baseUrl: 'https://kviinzy.github.io/wakerace/' }}
+                    style={StyleSheet.absoluteFill}
+                    javaScriptEnabled
+                    domStorageEnabled
+                    allowsInlineMediaPlayback
+                    mediaPlaybackRequiresUserAction={false}
+                    mediaCapturePermissionGrantType="grant"
+                    originWhitelist={['*']}
+                    onMessage={handleNativeMessage}
+                  />
+                )}
+              </View>
             )}
           </View>
 
-          {Platform.OS === 'web' && cameraReady && supportsLiveObjectScan && (
+          {cameraReady && supportsLiveObjectScan && (
             <View
               style={[
                 styles.coachBox,
@@ -472,7 +509,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
   title: { color: COLORS.text, fontSize: 16, fontWeight: '700', flex: 1 },
   cameraBox: {
-    height: 220,
+    height: Platform.OS === 'web' ? 220 : 260,
     borderRadius: 14,
     overflow: 'hidden',
     backgroundColor: '#050507',
