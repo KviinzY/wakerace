@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check, ChevronDown, ChevronUp, Minus, Music, Plus, Volume2, X } from 'lucide-react-native';
+import { Check, ChevronDown, ChevronUp, Music, Volume2, X } from 'lucide-react-native';
 import { COLORS, UI } from '../theme';
 import { useI18n } from '../i18n';
 import { ApiClient } from '../lib/api';
@@ -36,7 +36,9 @@ import {
 } from '../lib/types';
 import { MissionEditorList } from './MissionEditorList';
 import { SpringButton } from './Motion';
+import { TimeWheelPicker } from './TimeWheelPicker';
 import { TopographicBackdrop } from './TopographicBackdrop';
+import { WeekdayPicker } from './WeekdayPicker';
 
 interface Props {
   visible: boolean;
@@ -50,6 +52,7 @@ interface Props {
 
 type RedemptionPresetKey =
   | 'pushups'
+  | 'chair_dips'
   | 'squats'
   | 'plank_seconds'
   | 'jumping_jacks'
@@ -62,22 +65,13 @@ const REDEMPTION_OPTIONS: {
   en: string;
   sr: string;
 }[] = [
-  { key: 'pushups', defaultTarget: '50', en: 'Push-ups', sr: 'Sklekovi' },
-  { key: 'squats', defaultTarget: '60', en: 'Squats', sr: 'Čučnjevi' },
-  { key: 'plank_seconds', defaultTarget: '90', en: 'Plank (s)', sr: 'Plank (s)' },
-  { key: 'jumping_jacks', defaultTarget: '80', en: 'Jumping Jacks', sr: 'Jumping Jacks' },
-  { key: 'step_walk', defaultTarget: '250', en: 'Steps Walk', sr: 'Koraci' },
+  { key: 'pushups', defaultTarget: '25', en: 'Push-ups', sr: 'Sklekovi' },
+  { key: 'chair_dips', defaultTarget: '25', en: 'Chair Dips', sr: 'Propadanja' },
+  { key: 'squats', defaultTarget: '40', en: 'Squats', sr: 'Čučnjevi' },
+  { key: 'plank_seconds', defaultTarget: '60', en: 'Plank (s)', sr: 'Plank (s)' },
+  { key: 'jumping_jacks', defaultTarget: '50', en: 'Jumping Jacks', sr: 'Jumping Jacks' },
+  { key: 'step_walk', defaultTarget: '200', en: 'Steps Walk', sr: 'Koraci' },
   { key: 'math_sprint', defaultTarget: '10', en: 'Hard Math', sr: 'Teška Matematika' },
-];
-
-const WEEKDAYS: { day: number; en: string; sr: string }[] = [
-  { day: 1, en: 'M', sr: 'P' },
-  { day: 2, en: 'T', sr: 'U' },
-  { day: 3, en: 'W', sr: 'S' },
-  { day: 4, en: 'T', sr: 'Č' },
-  { day: 5, en: 'F', sr: 'P' },
-  { day: 6, en: 'S', sr: 'S' },
-  { day: 0, en: 'S', sr: 'N' },
 ];
 
 export function AlarmBuilderModal({
@@ -130,7 +124,7 @@ export function AlarmBuilderModal({
     'hours' | 'until_end_of_day' | 'until_redemption'
   >('until_redemption');
   const [redemptionType, setRedemptionType] = useState<RedemptionPresetKey>('pushups');
-  const [redemptionTarget, setRedemptionTarget] = useState('50');
+  const [redemptionTarget, setRedemptionTarget] = useState('25');
 
   const [showExtraPunishments, setShowExtraPunishments] = useState(false);
   const [wakeUpTax, setWakeUpTax] = useState('');
@@ -177,12 +171,11 @@ export function AlarmBuilderModal({
     );
   };
 
-  const adjustHour = (delta: number) => setHour((h) => (h + delta + 24) % 24);
-  const adjustMinute = (delta: number) => setMinute((m) => (m + delta + 60) % 60);
-
   const buildRedemptionMission = (): MissionConfig => {
-    const num = Math.max(5, parseInt(redemptionTarget, 10) || 50);
+    const num = Math.max(5, parseInt(redemptionTarget, 10) || 25);
     switch (redemptionType) {
+      case 'chair_dips':
+        return { type: 'pose_exercise', exercise: 'chair_dips', target: num };
       case 'squats':
         return { type: 'pose_exercise', exercise: 'squats', target: num };
       case 'plank_seconds':
@@ -388,52 +381,23 @@ export function AlarmBuilderModal({
           </SpringButton>
         </View>
 
-        <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={styles.body}
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
+        >
           {/* Card 1: Schedule */}
           <View style={UI.cardElevated}>
             <Text style={styles.sectionLabel}>{t.builder.scheduleSection}</Text>
 
-            <View style={styles.timeRow}>
-              <View style={styles.timeUnitBox}>
-                <SpringButton style={styles.timeArrow} onPress={() => adjustHour(1)}>
-                  <Plus size={14} color={COLORS.mint} />
-                </SpringButton>
-                <TextInput
-                  style={styles.timeDigits}
-                  value={String(hour).padStart(2, '0')}
-                  onChangeText={(txt) => {
-                    const n = parseInt(txt.replace(/\D/g, ''), 10);
-                    if (!Number.isNaN(n)) setHour(Math.max(0, Math.min(23, n)));
-                  }}
-                  keyboardType="numeric"
-                  maxLength={2}
-                />
-                <SpringButton style={styles.timeArrow} onPress={() => adjustHour(-1)}>
-                  <Minus size={14} color={COLORS.textMuted} />
-                </SpringButton>
-              </View>
-
-              <Text style={styles.timeColon}>:</Text>
-
-              <View style={styles.timeUnitBox}>
-                <SpringButton style={styles.timeArrow} onPress={() => adjustMinute(5)}>
-                  <Plus size={14} color={COLORS.mint} />
-                </SpringButton>
-                <TextInput
-                  style={styles.timeDigits}
-                  value={String(minute).padStart(2, '0')}
-                  onChangeText={(txt) => {
-                    const n = parseInt(txt.replace(/\D/g, ''), 10);
-                    if (!Number.isNaN(n)) setMinute(Math.max(0, Math.min(59, n)));
-                  }}
-                  keyboardType="numeric"
-                  maxLength={2}
-                />
-                <SpringButton style={styles.timeArrow} onPress={() => adjustMinute(-5)}>
-                  <Minus size={14} color={COLORS.textMuted} />
-                </SpringButton>
-              </View>
-            </View>
+            <TimeWheelPicker
+              hour={hour}
+              minute={minute}
+              onChange={(h, m) => {
+                setHour(h);
+                setMinute(m);
+              }}
+            />
 
             <Text style={styles.fieldLabel}>{t.builder.alarmTitle}</Text>
             <TextInput
@@ -445,22 +409,7 @@ export function AlarmBuilderModal({
             />
 
             <Text style={styles.fieldLabel}>{t.builder.daysLabel}</Text>
-            <View style={styles.daysRow}>
-              {WEEKDAYS.map((w) => {
-                const active = repeatDays.includes(w.day);
-                return (
-                  <SpringButton
-                    key={w.day}
-                    style={[styles.dayDot, active && styles.dayDotActive]}
-                    onPress={() => toggleDay(w.day)}
-                  >
-                    <Text style={[styles.dayDotText, active && { color: '#041A13' }]}>
-                      {lang === 'sr' ? w.sr : w.en}
-                    </Text>
-                  </SpringButton>
-                );
-              })}
-            </View>
+            <WeekdayPicker selectedDays={repeatDays} onToggle={toggleDay} />
           </View>
 
           {/* Card 2: Ringtone */}
@@ -854,51 +803,6 @@ const styles = StyleSheet.create({
   body: { padding: 16, gap: 14, paddingBottom: 28 },
   sectionLabel: { color: COLORS.text, fontSize: 15, fontWeight: '900', marginBottom: 10 },
   fieldLabel: { color: COLORS.textMuted, fontSize: 12, fontWeight: '700', marginTop: 10, marginBottom: 6 },
-  timeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    marginBottom: 8,
-  },
-  timeUnitBox: {
-    flex: 1,
-    alignItems: 'center',
-    backgroundColor: 'rgba(7, 9, 17, 0.65)',
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingVertical: 8,
-    gap: 4,
-  },
-  timeArrow: {
-    paddingHorizontal: 22,
-    paddingVertical: 4,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-  },
-  timeDigits: {
-    color: COLORS.text,
-    fontSize: 32,
-    fontWeight: '900',
-    textAlign: 'center',
-    minWidth: 64,
-    paddingVertical: 2,
-  },
-  timeColon: { color: COLORS.mint, fontSize: 30, fontWeight: '900' },
-  daysRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 6 },
-  dayDot: {
-    flex: 1,
-    height: 36,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dayDotActive: { backgroundColor: COLORS.mint, borderColor: COLORS.mint },
-  dayDotText: { color: COLORS.textMuted, fontSize: 12, fontWeight: '900' },
   ringtoneCardRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   ringtoneIconCircle: {
     width: 40,

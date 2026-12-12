@@ -25,7 +25,6 @@ export const PRESET_BLOCKED_APPS: NativeAppInfo[] = [
   { displayName: 'Discord', packageId: 'com.discord', category: 'Messaging' },
   { displayName: 'Spotify', packageId: 'com.spotify.music', category: 'Music' },
   { displayName: 'Netflix', packageId: 'com.netflix.mediaclient', category: 'Video' },
-  { displayName: 'Brawl Stars', packageId: 'com.supercell.brawlstars', category: 'Games' },
 ];
 
 export interface SystemRingtoneInfo {

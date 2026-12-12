@@ -544,6 +544,273 @@ export function stepPoseTracker(
     return next;
   }
 
+  if (exercise === 'chair_dips') {
+    const nose = landmarks[0];
+    const side = pickBestSide(landmarks, 0.62);
+    if (side) {
+      const { shoulder, elbow, wrist, hip, knee } = side;
+      const handsAnchoredBelowShoulders = wrist.y > shoulder.y + 0.06;
+      const hipsBelowShoulders = hip.y > shoulder.y + 0.08;
+      const kneeVisible = isJointVisible(knee, 0.55);
+
+      if (handsAnchoredBelowShoulders && hipsBelowShoulders && kneeVisible) {
+        if (prev.viewMode === 'front') {
+          next.phase = 'disarmed';
+          next.armingMs = 0;
+          next.phaseFrames = 0;
+          next.repStartMs = null;
+          next.downEnteredMs = null;
+          next.baselineShoulderY = null;
+          next.baselineHipY = null;
+          next.baselineLeftWrist = null;
+          next.baselineRightWrist = null;
+        }
+
+        if ((prev.phase === 'up' || prev.phase === 'down') && prev.baselineWrist) {
+          if (dist2D(wrist, prev.baselineWrist) > 0.11) {
+            return disarm(next, 'camera_moving', true);
+          }
+        }
+
+        next.viewMode = 'side';
+        next.isAligned = true;
+        const elbowAngle = calculateAngleDeg(shoulder, elbow, wrist);
+        const torsoLen = Math.max(0.14, dist2D(shoulder, hip));
+        const minDrop = Math.max(0.045, torsoLen * 0.22);
+
+        if (prev.phase === 'disarmed' || prev.phase === 'arming') {
+          if (elbowAngle >= 145) {
+            const armMs = prev.armingMs + dt;
+            next.phase = 'arming';
+            next.armingMs = armMs;
+            next.feedbackCode = 'hold_to_arm';
+            if (armMs >= 500) {
+              next.phase = 'up';
+              next.phaseFrames = 0;
+              next.baselineShoulderY = shoulder.y;
+              next.baselineHipY = hip.y;
+              next.baselineWrist = { x: wrist.x, y: wrist.y };
+              next.feedbackCode = 'ready_go_down';
+            }
+          } else {
+            next.phase = 'arming';
+            next.armingMs = 0;
+            next.feedbackCode = 'straighten_body';
+          }
+          return next;
+        }
+
+        const baseShoulder = prev.baselineShoulderY ?? shoulder.y;
+        const baseHip = prev.baselineHipY ?? hip.y;
+        const shoulderDrop = shoulder.y - baseShoulder;
+        const hipDrop = hip.y - baseHip;
+
+        if (prev.phase === 'up') {
+          if (elbowAngle <= 108 && shoulderDrop >= minDrop && hipDrop >= minDrop * 0.8) {
+            const frames = prev.phaseFrames + 1;
+            next.phaseFrames = frames;
+            next.repStartMs = prev.repStartMs ?? timestampMs;
+            if (frames >= 2) {
+              next.phase = 'down';
+              next.phaseFrames = 0;
+              next.downEnteredMs = timestampMs;
+              next.feedbackCode = 'push_up';
+            } else {
+              next.feedbackCode = 'go_lower';
+            }
+          } else {
+            next.phaseFrames = 0;
+            next.repStartMs = elbowAngle < 138 ? (prev.repStartMs ?? timestampMs) : null;
+            next.feedbackCode = elbowAngle < 138 ? 'go_lower' : 'ready_go_down';
+          }
+          return next;
+        }
+
+        // prev.phase === 'down'
+        if (
+          elbowAngle >= 145 &&
+          shoulder.y <= baseShoulder + minDrop * 0.45 &&
+          hip.y <= baseHip + minDrop * 0.5
+        ) {
+          const frames = prev.phaseFrames + 1;
+          next.phaseFrames = frames;
+          const repElapsed = timestampMs - (prev.repStartMs ?? timestampMs);
+          const downElapsed = timestampMs - (prev.downEnteredMs ?? timestampMs);
+          const sinceLastRep =
+            prev.lastRepAtMs !== null ? timestampMs - prev.lastRepAtMs : Number.POSITIVE_INFINITY;
+          if (frames >= 2 && repElapsed >= 550 && downElapsed >= 120 && sinceLastRep >= 380) {
+            next.phase = 'up';
+            next.phaseFrames = 0;
+            next.reps += 1;
+            next.repStartMs = null;
+            next.downEnteredMs = null;
+            next.lastRepAtMs = timestampMs;
+            next.baselineShoulderY = baseShoulder * 0.65 + shoulder.y * 0.35;
+            next.baselineHipY = baseHip * 0.65 + hip.y * 0.35;
+            next.feedbackCode = 'rep_counted';
+          } else {
+            next.feedbackCode = 'push_up';
+          }
+        } else {
+          next.phaseFrames = 0;
+          next.feedbackCode = 'push_up';
+        }
+        return next;
+      }
+    }
+
+    // Front-facing Chair Dips fallback
+    const lShoulder = landmarks[11];
+    const rShoulder = landmarks[12];
+    const lElbow = landmarks[13];
+    const rElbow = landmarks[14];
+    const lWrist = landmarks[15];
+    const rWrist = landmarks[16];
+    const lHip = landmarks[23];
+    const rHip = landmarks[24];
+
+    const frontReady =
+      isJointVisible(nose, 0.58) &&
+      isJointVisible(lShoulder, 0.58) &&
+      isJointVisible(rShoulder, 0.58) &&
+      isJointVisible(lElbow, 0.58) &&
+      isJointVisible(rElbow, 0.58) &&
+      isJointVisible(lWrist, 0.58) &&
+      isJointVisible(rWrist, 0.58) &&
+      isJointVisible(lHip, 0.58) &&
+      isJointVisible(rHip, 0.58);
+
+    if (!frontReady) {
+      return disarm(next, 'body_not_visible');
+    }
+
+    const avgShoulderY = (lShoulder.y + rShoulder.y) / 2;
+    const avgElbowY = (lElbow.y + rElbow.y) / 2;
+    const avgWristY = (lWrist.y + rWrist.y) / 2;
+    const avgHipY = (lHip.y + rHip.y) / 2;
+    const shoulderWidth = Math.abs(lShoulder.x - rShoulder.x);
+    const armHeight = avgWristY - avgShoulderY;
+
+    const levelShoulders =
+      shoulderWidth >= 0.08 && Math.abs(lShoulder.y - rShoulder.y) <= Math.max(0.12, shoulderWidth * 0.48);
+    const handsBelowShoulders = avgWristY > avgShoulderY + 0.08;
+    const hipsBelowShoulders = avgHipY > avgShoulderY + 0.08;
+
+    if (!levelShoulders || !handsBelowShoulders || !hipsBelowShoulders) {
+      return disarm(next, 'stand_upright');
+    }
+
+    if (prev.viewMode === 'side') {
+      next.phase = 'disarmed';
+      next.armingMs = 0;
+      next.phaseFrames = 0;
+      next.repStartMs = null;
+      next.downEnteredMs = null;
+      next.baselineShoulderY = null;
+      next.baselineHipY = null;
+      next.baselineArmHeight = null;
+      next.baselineWrist = null;
+    }
+
+    if ((prev.phase === 'up' || prev.phase === 'down') && prev.baselineLeftWrist && prev.baselineRightWrist) {
+      if (
+        dist2D(lWrist, prev.baselineLeftWrist) > 0.11 ||
+        dist2D(rWrist, prev.baselineRightWrist) > 0.11
+      ) {
+        return disarm(next, 'camera_moving', true);
+      }
+    }
+
+    next.viewMode = 'front';
+    next.isAligned = true;
+
+    if (prev.phase === 'disarmed' || prev.phase === 'arming') {
+      if (armHeight >= 0.11) {
+        const armMs = prev.armingMs + dt;
+        next.phase = 'arming';
+        next.armingMs = armMs;
+        next.feedbackCode = 'hold_to_arm';
+        if (armMs >= 500) {
+          next.phase = 'up';
+          next.phaseFrames = 0;
+          next.baselineShoulderY = avgShoulderY;
+          next.baselineHipY = avgHipY;
+          next.baselineArmHeight = armHeight;
+          next.baselineLeftWrist = { x: lWrist.x, y: lWrist.y };
+          next.baselineRightWrist = { x: rWrist.x, y: rWrist.y };
+          next.feedbackCode = 'ready_go_down';
+        }
+      } else {
+        next.phase = 'arming';
+        next.armingMs = 0;
+        next.feedbackCode = 'straighten_body';
+      }
+      return next;
+    }
+
+    const baseShoulderY = prev.baselineShoulderY ?? avgShoulderY;
+    const baseHipY = prev.baselineHipY ?? avgHipY;
+    const baseArmH = Math.max(0.11, prev.baselineArmHeight ?? armHeight);
+    const shoulderDrop = avgShoulderY - baseShoulderY;
+    const hipDrop = avgHipY - baseHipY;
+    const minDrop = Math.max(0.045, baseArmH * 0.28);
+    const minHipDrop = Math.max(0.04, baseArmH * 0.24);
+    const leftElbowAngle = calculateAngleDeg(lShoulder, lElbow, lWrist);
+    const rightElbowAngle = calculateAngleDeg(rShoulder, rElbow, rWrist);
+    const elbowsBent =
+      Math.min(leftElbowAngle, rightElbowAngle) <= 135 || avgShoulderY >= avgElbowY - 0.05;
+
+    if (prev.phase === 'up') {
+      if (shoulderDrop >= minDrop && hipDrop >= minHipDrop && elbowsBent) {
+        const frames = prev.phaseFrames + 1;
+        next.phaseFrames = frames;
+        next.repStartMs = prev.repStartMs ?? timestampMs;
+        if (frames >= 2) {
+          next.phase = 'down';
+          next.phaseFrames = 0;
+          next.downEnteredMs = timestampMs;
+          next.feedbackCode = 'push_up';
+        } else {
+          next.feedbackCode = 'go_lower';
+        }
+      } else {
+        next.phaseFrames = 0;
+        next.repStartMs = shoulderDrop >= minDrop * 0.35 ? (prev.repStartMs ?? timestampMs) : null;
+        next.feedbackCode = shoulderDrop >= minDrop * 0.35 ? 'go_lower' : 'ready_go_down';
+      }
+      return next;
+    }
+
+    if (
+      avgShoulderY <= baseShoulderY + minDrop * 0.48 &&
+      avgHipY <= baseHipY + minHipDrop * 0.55
+    ) {
+      const frames = prev.phaseFrames + 1;
+      next.phaseFrames = frames;
+      const repElapsed = timestampMs - (prev.repStartMs ?? timestampMs);
+      const downElapsed = timestampMs - (prev.downEnteredMs ?? timestampMs);
+      const sinceLastRep =
+        prev.lastRepAtMs !== null ? timestampMs - prev.lastRepAtMs : Number.POSITIVE_INFINITY;
+      if (frames >= 2 && repElapsed >= 550 && downElapsed >= 120 && sinceLastRep >= 380) {
+        next.phase = 'up';
+        next.phaseFrames = 0;
+        next.reps += 1;
+        next.repStartMs = null;
+        next.downEnteredMs = null;
+        next.lastRepAtMs = timestampMs;
+        next.baselineShoulderY = baseShoulderY * 0.65 + avgShoulderY * 0.35;
+        next.baselineHipY = baseHipY * 0.65 + avgHipY * 0.35;
+        next.feedbackCode = 'rep_counted';
+      } else {
+        next.feedbackCode = 'push_up';
+      }
+    } else {
+      next.phaseFrames = 0;
+      next.feedbackCode = 'push_up';
+    }
+    return next;
+  }
+
   if (exercise === 'squats') {
     const side = pickBestSide(landmarks, 0.72);
     if (!side) return disarm(next, 'body_not_visible');

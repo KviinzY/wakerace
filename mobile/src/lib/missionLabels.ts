@@ -7,13 +7,15 @@ export function formatMissionLabel(m: MissionConfig, t: TranslationDict): string
       const name =
         m.exercise === 'pushups'
           ? t.missions.pose_pushups
-          : m.exercise === 'squats'
-            ? t.missions.pose_squats
-            : m.exercise === 'situps'
-              ? t.missions.pose_situps
-              : m.exercise === 'jumping_jacks'
-                ? t.missions.pose_jumping_jacks
-                : t.missions.pose_plank_seconds;
+          : m.exercise === 'chair_dips'
+            ? t.missions.pose_chair_dips
+            : m.exercise === 'squats'
+              ? t.missions.pose_squats
+              : m.exercise === 'situps'
+                ? t.missions.pose_situps
+                : m.exercise === 'jumping_jacks'
+                  ? t.missions.pose_jumping_jacks
+                  : t.missions.pose_plank_seconds;
       const unit = m.exercise === 'plank_seconds' ? 's' : 'x';
       return `${name} (${m.target}${unit})`;
     }

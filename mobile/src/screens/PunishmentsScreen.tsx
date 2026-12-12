@@ -29,7 +29,7 @@ export function PunishmentsScreen({ api, punishments, onRedeemLocal, onRefresh }
   } | null>(null);
 
   const startRedemption = (p: ActivePunishment) => {
-    let mission: MissionConfig = { type: 'pose_exercise', exercise: 'pushups', target: 50 };
+    let mission: MissionConfig = { type: 'pose_exercise', exercise: 'pushups', target: 25 };
     if ((p.config.type === 'app_block' || p.config.type === 'phone_lockdown') && p.config.redemption) {
       mission = p.config.redemption;
     } else if (p.config.type === 'cold_shower_proof') {

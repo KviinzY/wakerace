@@ -134,6 +134,7 @@ export const en = {
   },
   missions: {
     pose_pushups: 'Push-ups (AI Camera)',
+    pose_chair_dips: 'Chair Dips (AI Camera)',
     pose_squats: 'Squats (AI Camera)',
     pose_situps: 'Sit-ups (AI Camera)',
     pose_jumping_jacks: 'Jumping Jacks (AI Camera)',
@@ -265,6 +266,9 @@ export const en = {
     tabAlarms: 'Alarms',
     tabQuick: 'Quick',
     tabDaily: 'Daily Drops',
+    tabAlarmsSub: 'Wake alarms',
+    tabQuickSub: 'Track now',
+    tabDailySub: 'Surprise drops',
     quickTitle: 'Manual Quick Challenge',
     quickSubtitle: 'Pick exercises, adjust reps/seconds, and start live camera tracking right now.',
     quickPresetsLabel: 'Quick Presets',

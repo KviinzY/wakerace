@@ -136,6 +136,7 @@ export const sr: TranslationDict = {
   },
   missions: {
     pose_pushups: 'Sklekovi (AI Kamera)',
+    pose_chair_dips: 'Propadanja na Stolici (AI Kamera)',
     pose_squats: 'Čučnjevi (AI Kamera)',
     pose_situps: 'Trbušnjaci (AI Kamera)',
     pose_jumping_jacks: 'Jumping Jacks (AI Kamera)',
@@ -267,6 +268,9 @@ export const sr: TranslationDict = {
     tabAlarms: 'Alarmi',
     tabQuick: 'Brzi Test',
     tabDaily: 'Dnevni Drop',
+    tabAlarmsSub: 'Jutarnji',
+    tabQuickSub: 'Odmah',
+    tabDailySub: 'Nasumično',
     quickTitle: 'Ručni Brzi Izazov',
     quickSubtitle: 'Izaberi vežbe, podesi broj ponavljanja/sekundi i odmah pokreni AI praćenje.',
     quickPresetsLabel: 'Brzi Šabloni',

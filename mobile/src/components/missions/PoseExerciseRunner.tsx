@@ -47,34 +47,51 @@ function feedbackLabel(
   exercise: PoseExerciseKind
 ): string {
   const isPushupOrPlank = exercise === 'pushups' || exercise === 'plank_seconds';
+  const isChairDips = exercise === 'chair_dips';
   const enMap: Record<PoseFeedbackCode, string> = {
     camera_moving: 'Phone is moving — set it steady on the floor/wall!',
-    body_not_visible: isPushupOrPlank
-      ? 'Front or side view works — place phone on floor showing both shoulders, elbows & planted hands'
-      : 'Step back — full body must be clearly in view',
+    body_not_visible: isChairDips
+      ? 'Sit on chair edge with hands behind hips — keep upper body & hips visible'
+      : isPushupOrPlank
+        ? 'Front or side view works — place phone on floor showing both shoulders, elbows & planted hands'
+        : 'Step back — full body must be clearly in view',
     get_horizontal: 'Get down on the floor in a push-up plank (hands planted below shoulders)',
-    straighten_body: 'Hold high plank — arms & body extended straight',
-    stand_upright: 'Step back and stand upright inside the camera frame',
+    straighten_body: isChairDips
+      ? 'Straighten arms with hands planted on chair edge'
+      : 'Hold high plank — arms & body extended straight',
+    stand_upright: isChairDips
+      ? 'Plant hands on chair edge with hips in front of the seat'
+      : 'Step back and stand upright inside the camera frame',
     lie_flat: 'Lie flat on your back with full body visible',
     hold_to_arm: 'Hold starting position steady to arm...',
-    ready_go_down: 'Locked on! Lower your chest down smoothly',
-    go_lower: 'Go lower — drop your chest closer to the floor',
-    push_up: 'Good! Push all the way up to lock out',
+    ready_go_down: isChairDips
+      ? 'Locked on! Dip hips down until elbows reach 90°'
+      : 'Locked on! Lower your chest down smoothly',
+    go_lower: isChairDips ? 'Go lower — dip hips closer to floor' : 'Go lower — drop your chest closer to the floor',
+    push_up: isChairDips ? 'Good! Press through hands to lock arms at top' : 'Good! Push all the way up to lock out',
     rep_counted: 'Rep counted! Keep going!',
   };
   const srMap: Record<PoseFeedbackCode, string> = {
     camera_moving: 'Telefon se pomera — spusti ga mirno na pod ili policu!',
-    body_not_visible: isPushupOrPlank
-      ? 'Može i spreda i sa strane — spusti telefon na pod da se vide oba ramena, laktovi i šake'
-      : 'Odmakni se — celo telo mora jasno da se vidi u kadru',
+    body_not_visible: isChairDips
+      ? 'Sedni na ivicu stolice sa rukama iza kukova — neka se vide ramena, laktovi i kukovi'
+      : isPushupOrPlank
+        ? 'Može i spreda i sa strane — spusti telefon na pod da se vide oba ramena, laktovi i šake'
+        : 'Odmakni se — celo telo mora jasno da se vidi u kadru',
     get_horizontal: 'Spusti se na pod u položaj za sklek (šake oslonjene ispod ramena)',
-    straighten_body: 'Zadrži gornji položaj za sklek — ruke i telo ispravljeni',
-    stand_upright: 'Odmakni se i stani uspravno u kadar kamere',
+    straighten_body: isChairDips
+      ? 'Ispravi ruke dok si oslonjen na ivicu stolice'
+      : 'Zadrži gornji položaj za sklek — ruke i telo ispravljeni',
+    stand_upright: isChairDips
+      ? 'Stavi šake na ivicu stolice i izvuci kukove ispred sedišta'
+      : 'Odmakni se i stani uspravno u kadar kamere',
     lie_flat: 'Lezi ravno na leđa tako da se vidi celo telo',
     hold_to_arm: 'Zadrži početni položaj mirno da se aktivira...',
-    ready_go_down: 'Zaključano! Spusti grudi skroz do dole',
-    go_lower: 'Spusti se niže — približi grudi podu',
-    push_up: 'Odlično! Izguri se skroz gore do kraja',
+    ready_go_down: isChairDips
+      ? 'Zaključano! Spusti kukove dole dok laktovi ne budu na 90°'
+      : 'Zaključano! Spusti grudi skroz do dole',
+    go_lower: isChairDips ? 'Spusti se niže — spusti kukove bliže podu' : 'Spusti se niže — približi grudi podu',
+    push_up: isChairDips ? 'Odlično! Izguri se rukama skroz gore' : 'Odlično! Izguri se skroz gore do kraja',
     rep_counted: 'Ponavljanje priznato! Nastavi!',
   };
   return lang === 'sr' ? srMap[code] : enMap[code];

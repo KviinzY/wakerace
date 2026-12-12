@@ -14,6 +14,7 @@ const CATEGORIZED_TEMPLATES: {
   make: () => MissionConfig;
 }[] = [
   { category: 'ai', make: () => ({ type: 'pose_exercise', exercise: 'pushups', target: 10 }) },
+  { category: 'ai', make: () => ({ type: 'pose_exercise', exercise: 'chair_dips', target: 10 }) },
   { category: 'ai', make: () => ({ type: 'pose_exercise', exercise: 'plank_seconds', target: 30 }) },
   { category: 'ai', make: () => ({ type: 'pose_exercise', exercise: 'squats', target: 15 }) },
   { category: 'ai', make: () => ({ type: 'pose_exercise', exercise: 'situps', target: 15 }) },

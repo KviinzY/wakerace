@@ -1,5 +1,6 @@
 export type PoseExerciseKind =
   | 'pushups'
+  | 'chair_dips'
   | 'squats'
   | 'situps'
   | 'jumping_jacks'

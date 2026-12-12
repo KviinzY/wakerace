@@ -293,4 +293,86 @@ describe('poseMath anti-cheat', () => {
     st = stepPoseTracker(st, 'plank_seconds', lm, 3750);
     expect(st.reps).toBe(3);
   });
+
+  it('counts valid side-view and front-view chair dips and rejects shallow/shaken motion', () => {
+    const makeSideDip = (
+      shoulderY: number,
+      elbowPos: { x: number; y: number },
+      hipY: number,
+      wristX = 0.30
+    ): Landmark2D[] => {
+      const lm = blankLandmarks(0.05);
+      lm[0] = { x: 0.35, y: shoulderY - 0.1, visibility: 0.95 };
+      lm[12] = { x: 0.35, y: shoulderY, visibility: 0.95 };
+      lm[14] = { x: elbowPos.x, y: elbowPos.y, visibility: 0.95 };
+      lm[16] = { x: wristX, y: 0.56, visibility: 0.95 };
+      lm[24] = { x: 0.42, y: hipY, visibility: 0.95 };
+      lm[26] = { x: 0.62, y: hipY + 0.02, visibility: 0.95 };
+      lm[28] = { x: 0.65, y: 0.88, visibility: 0.95 };
+      return lm;
+    };
+
+    const upDip = makeSideDip(0.28, { x: 0.325, y: 0.42 }, 0.52);
+    let st = createInitialPoseState();
+    for (let t = 0; t <= 750; t += 150) {
+      st = stepPoseTracker(st, 'chair_dips', upDip, t);
+    }
+    expect(st.phase).toBe('up');
+    expect(st.viewMode).toBe('side');
+
+    // Dip down: shoulder drops by 0.14, hip drops by 0.14, elbow bent sharply behind (~80 deg)
+    const downDip = makeSideDip(0.42, { x: 0.19, y: 0.45 }, 0.66);
+    st = stepPoseTracker(st, 'chair_dips', downDip, 1000);
+    st = stepPoseTracker(st, 'chair_dips', downDip, 1150);
+    st = stepPoseTracker(st, 'chair_dips', downDip, 1300);
+    expect(st.phase).toBe('down');
+
+    // Press back up
+    st = stepPoseTracker(st, 'chair_dips', upDip, 1550);
+    st = stepPoseTracker(st, 'chair_dips', upDip, 1700);
+    st = stepPoseTracker(st, 'chair_dips', upDip, 1850);
+    st = stepPoseTracker(st, 'chair_dips', upDip, 2000);
+    expect(st.reps).toBe(1);
+
+    // Wrist drift anti-cheat disarms immediately
+    const drifted = makeSideDip(0.42, { x: 0.21, y: 0.46 }, 0.66, 0.50);
+    st = stepPoseTracker(st, 'chair_dips', drifted, 2200);
+    expect(st.phase).toBe('disarmed');
+    expect(st.feedbackCode).toBe('camera_moving');
+
+    // Front-facing chair dips
+    const makeFrontDip = (shoulderY: number, hipY: number, elbowY: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05);
+      lm[0] = { x: 0.5, y: shoulderY - 0.1, visibility: 0.95 };
+      lm[11] = { x: 0.38, y: shoulderY, visibility: 0.95 };
+      lm[12] = { x: 0.62, y: shoulderY, visibility: 0.95 };
+      lm[13] = { x: 0.35, y: elbowY, visibility: 0.95 };
+      lm[14] = { x: 0.65, y: elbowY, visibility: 0.95 };
+      lm[15] = { x: 0.37, y: 0.58, visibility: 0.95 };
+      lm[16] = { x: 0.63, y: 0.58, visibility: 0.95 };
+      lm[23] = { x: 0.42, y: hipY, visibility: 0.95 };
+      lm[24] = { x: 0.58, y: hipY, visibility: 0.95 };
+      return lm;
+    };
+
+    const frontUp = makeFrontDip(0.30, 0.54, 0.44);
+    let fSt = createInitialPoseState();
+    for (let t = 0; t <= 750; t += 150) {
+      fSt = stepPoseTracker(fSt, 'chair_dips', frontUp, t);
+    }
+    expect(fSt.phase).toBe('up');
+    expect(fSt.viewMode).toBe('front');
+
+    const frontDown = makeFrontDip(0.44, 0.68, 0.40);
+    fSt = stepPoseTracker(fSt, 'chair_dips', frontDown, 1000);
+    fSt = stepPoseTracker(fSt, 'chair_dips', frontDown, 1150);
+    fSt = stepPoseTracker(fSt, 'chair_dips', frontDown, 1300);
+    expect(fSt.phase).toBe('down');
+
+    fSt = stepPoseTracker(fSt, 'chair_dips', frontUp, 1550);
+    fSt = stepPoseTracker(fSt, 'chair_dips', frontUp, 1700);
+    fSt = stepPoseTracker(fSt, 'chair_dips', frontUp, 1850);
+    fSt = stepPoseTracker(fSt, 'chair_dips', frontUp, 2000);
+    expect(fSt.reps).toBe(1);
+  });
 });

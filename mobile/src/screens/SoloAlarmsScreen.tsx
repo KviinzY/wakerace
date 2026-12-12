@@ -34,6 +34,7 @@ import {
 } from '../lib/types';
 import { MissionEditorList } from '../components/MissionEditorList';
 import { FadeSlideView, SlidingTabBar, SpringButton } from '../components/Motion';
+import { WeekdayPicker } from '../components/WeekdayPicker';
 
 interface Props {
   user: UserProfile;
@@ -54,16 +55,6 @@ interface Props {
   onSwitchOnline?: () => void;
 }
 
-const WEEKDAYS: { day: number; en: string; sr: string }[] = [
-  { day: 1, en: 'M', sr: 'P' },
-  { day: 2, en: 'T', sr: 'U' },
-  { day: 3, en: 'W', sr: 'S' },
-  { day: 4, en: 'T', sr: 'Č' },
-  { day: 5, en: 'F', sr: 'P' },
-  { day: 6, en: 'S', sr: 'S' },
-  { day: 0, en: 'S', sr: 'N' },
-];
-
 function makeQuickPunishment(mode: 'none' | 'apps' | 'lockdown'): PunishmentConfig[] {
   if (mode === 'lockdown') {
     return [
@@ -71,7 +62,7 @@ function makeQuickPunishment(mode: 'none' | 'apps' | 'lockdown'): PunishmentConf
         type: 'phone_lockdown',
         duration_minutes: 60,
         allow_emergency_calls: true,
-        redemption: { type: 'pose_exercise', exercise: 'pushups', target: 50 },
+        redemption: { type: 'pose_exercise', exercise: 'pushups', target: 25 },
       },
     ];
   }
@@ -86,7 +77,7 @@ function makeQuickPunishment(mode: 'none' | 'apps' | 'lockdown'): PunishmentConf
           category: a.category,
         })),
         duration_mode: { mode: 'until_redemption' },
-        redemption: { type: 'pose_exercise', exercise: 'pushups', target: 30 },
+        redemption: { type: 'pose_exercise', exercise: 'pushups', target: 25 },
       },
     ];
   }
@@ -133,11 +124,16 @@ export function SoloAlarmsScreen({
       ? 'apps'
       : 'none';
 
-  const applyQuickPreset = (kind: 'push_plank' | 'squat_jack' | 'bed_push') => {
+  const applyQuickPreset = (kind: 'push_plank' | 'dips_push' | 'squat_jack' | 'bed_push') => {
     if (kind === 'push_plank') {
       setQuickMissions([
         { id: newUuid(), config: { type: 'pose_exercise', exercise: 'pushups', target: 10 } },
         { id: newUuid(), config: { type: 'pose_exercise', exercise: 'plank_seconds', target: 30 } },
+      ]);
+    } else if (kind === 'dips_push') {
+      setQuickMissions([
+        { id: newUuid(), config: { type: 'pose_exercise', exercise: 'chair_dips', target: 10 } },
+        { id: newUuid(), config: { type: 'pose_exercise', exercise: 'pushups', target: 10 } },
       ]);
     } else if (kind === 'squat_jack') {
       setQuickMissions([
@@ -211,17 +207,68 @@ export function SoloAlarmsScreen({
         </FadeSlideView>
       )}
 
-      {/* 3-Tab Sub-Navigation */}
-      <SlidingTabBar
-        variant="segment"
-        activeKey={soloTab}
-        onSelect={setSoloTab}
-        items={[
-          { key: 'alarms', label: t.solo.tabAlarms },
-          { key: 'quick', label: t.solo.tabQuick },
-          { key: 'daily', label: t.solo.tabDaily },
-        ]}
-      />
+      {/* Prominent 3-Card Hero Mode Selector */}
+      <View style={styles.heroModesRow}>
+        <SpringButton
+          style={[styles.heroModeCard, soloTab === 'alarms' && styles.heroModeCardMint]}
+          onPress={() => setSoloTab('alarms')}
+        >
+          <View
+            style={[
+              styles.heroModeIcon,
+              soloTab === 'alarms' && { backgroundColor: COLORS.mint, borderColor: COLORS.mint },
+            ]}
+          >
+            <AlarmClock size={18} color={soloTab === 'alarms' ? '#041A13' : COLORS.mint} />
+          </View>
+          <Text style={[styles.heroModeTitle, soloTab === 'alarms' && { color: COLORS.text }]}>
+            {t.solo.tabAlarms}
+          </Text>
+          <Text style={styles.heroModeSub} numberOfLines={1}>
+            {alarms.length > 0 ? `${alarms.length} set` : t.solo.tabAlarmsSub}
+          </Text>
+        </SpringButton>
+
+        <SpringButton
+          style={[styles.heroModeCard, soloTab === 'quick' && styles.heroModeCardPrimary]}
+          onPress={() => setSoloTab('quick')}
+        >
+          <View
+            style={[
+              styles.heroModeIcon,
+              soloTab === 'quick' && { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+            ]}
+          >
+            <Zap size={18} color="#FFFFFF" />
+          </View>
+          <Text style={[styles.heroModeTitle, soloTab === 'quick' && { color: COLORS.text }]}>
+            {t.solo.tabQuick}
+          </Text>
+          <Text style={styles.heroModeSub} numberOfLines={1}>
+            {t.solo.tabQuickSub}
+          </Text>
+        </SpringButton>
+
+        <SpringButton
+          style={[styles.heroModeCard, soloTab === 'daily' && styles.heroModeCardAmber]}
+          onPress={() => setSoloTab('daily')}
+        >
+          <View
+            style={[
+              styles.heroModeIcon,
+              soloTab === 'daily' && { backgroundColor: COLORS.amber, borderColor: COLORS.amber },
+            ]}
+          >
+            <Sparkles size={18} color={soloTab === 'daily' ? '#1A0F00' : COLORS.amber} />
+          </View>
+          <Text style={[styles.heroModeTitle, soloTab === 'daily' && { color: COLORS.text }]}>
+            {t.solo.tabDaily}
+          </Text>
+          <Text style={styles.heroModeSub} numberOfLines={1}>
+            {dailyConfig.enabled ? `${todayArmedCount} active` : t.solo.tabDailySub}
+          </Text>
+        </SpringButton>
+      </View>
 
       {/* TAB 1: ALARMS */}
       {soloTab === 'alarms' && (
@@ -310,6 +357,9 @@ export function SoloAlarmsScreen({
             <View style={styles.chipWrap}>
               <SpringButton style={styles.presetChip} onPress={() => applyQuickPreset('push_plank')}>
                 <Text style={styles.presetText}>10 Push-ups + 30s Plank</Text>
+              </SpringButton>
+              <SpringButton style={styles.presetChip} onPress={() => applyQuickPreset('dips_push')}>
+                <Text style={styles.presetText}>10 Chair Dips + 10 Push-ups</Text>
               </SpringButton>
               <SpringButton style={styles.presetChip} onPress={() => applyQuickPreset('squat_jack')}>
                 <Text style={styles.presetText}>20 Squats + 20 Jacks</Text>
@@ -519,22 +569,7 @@ export function SoloAlarmsScreen({
             </View>
 
             <Text style={styles.fieldLabel}>{t.solo.dailyActiveDays}</Text>
-            <View style={styles.daysRow}>
-              {WEEKDAYS.map((w) => {
-                const active = dailyConfig.active_days.includes(w.day);
-                return (
-                  <SpringButton
-                    key={w.day}
-                    style={[styles.dayDot, active && styles.dayDotActive]}
-                    onPress={() => toggleDailyDay(w.day)}
-                  >
-                    <Text style={[styles.dayDotText, active && { color: '#041A13' }]}>
-                      {lang === 'sr' ? w.sr : w.en}
-                    </Text>
-                  </SpringButton>
-                );
-              })}
-            </View>
+            <WeekdayPicker selectedDays={dailyConfig.active_days} onToggle={toggleDailyDay} />
 
             <Text style={styles.fieldLabel}>{t.solo.dailyModeLabel}</Text>
             <SlidingTabBar
@@ -778,19 +813,52 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   timingLabel: { color: COLORS.textMuted, fontSize: 11, fontWeight: '700' },
-  daysRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 6 },
-  dayDot: {
+  heroModesRow: { flexDirection: 'row', gap: 9 },
+  heroModeCard: {
     flex: 1,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    alignItems: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 8,
+    borderRadius: 18,
+    backgroundColor: COLORS.glass,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    gap: 6,
+  },
+  heroModeCardMint: {
+    backgroundColor: COLORS.mintSoft,
+    borderColor: COLORS.mint,
+  },
+  heroModeCardPrimary: {
+    backgroundColor: COLORS.primarySoft,
+    borderColor: COLORS.primary,
+  },
+  heroModeCardAmber: {
+    backgroundColor: COLORS.amberSoft,
+    borderColor: COLORS.amber,
+  },
+  heroModeIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
     borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dayDotActive: { backgroundColor: COLORS.mint, borderColor: COLORS.mint },
-  dayDotText: { color: COLORS.textMuted, fontSize: 12, fontWeight: '900' },
+  heroModeTitle: {
+    color: COLORS.textMuted,
+    fontSize: 13,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  heroModeSub: {
+    color: COLORS.textDim,
+    fontSize: 10,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
   ringtoneRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   ringtoneCardTitle: { color: COLORS.textMuted, fontSize: 11, fontWeight: '700' },
   ringtoneCardVal: { color: COLORS.mint, fontSize: 13, fontWeight: '900', marginTop: 2 },
