@@ -1,0 +1,222 @@
+import { NativeModules, Platform } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import * as Haptics from 'expo-haptics';
+import { Camera } from 'expo-camera';
+
+export interface NativeAppInfo {
+  displayName: string;
+  packageId: string;
+  category: string;
+}
+
+export interface NativePermissionsStatus {
+  platform: 'web' | 'ios' | 'android';
+  camera: boolean;
+  microphone: boolean;
+  notifications: boolean;
+  exactAlarm: boolean;
+  usageStats: boolean;
+  overlay: boolean;
+  familyControls: boolean;
+}
+
+export const PRESET_BLOCKED_APPS: NativeAppInfo[] = [
+  { displayName: 'Instagram', packageId: 'com.instagram.android', category: 'Social' },
+  { displayName: 'TikTok', packageId: 'com.zhiliaoapp.musically', category: 'Social' },
+  { displayName: 'YouTube', packageId: 'com.google.android.youtube', category: 'Video' },
+  { displayName: 'Snapchat', packageId: 'com.snapchat.android', category: 'Social' },
+  { displayName: 'X (Twitter)', packageId: 'com.twitter.android', category: 'Social' },
+  { displayName: 'Reddit', packageId: 'com.reddit.frontpage', category: 'Social' },
+];
+
+const AndroidBlocker = NativeModules.WakeRaceBlocker;
+
+function loadIosDeviceActivity(): any | null {
+  if (Platform.OS !== 'ios') return null;
+  try {
+    // Dynamically required when compiled with ENABLE_IOS_SCREEN_TIME=1 (TestFlight / EAS build)
+    return require('react-native-device-activity');
+  } catch {
+    return null;
+  }
+}
+
+export async function scheduleAlarm(
+  alarmId: string,
+  title: string,
+  hour: number,
+  minute: number
+): Promise<boolean> {
+  try {
+    if (Platform.OS === 'android' && AndroidBlocker?.scheduleAlarm) {
+      await AndroidBlocker.scheduleAlarm(alarmId, title, hour, minute);
+      return true;
+    }
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title,
+        body: 'Dismiss to start your morning WakeRace!',
+        sound: true,
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DAILY,
+        hour,
+        minute,
+      },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function stopAlarmRinging(): Promise<boolean> {
+  try {
+    if (Platform.OS === 'android' && AndroidBlocker?.stopAlarmRinging) {
+      await AndroidBlocker.stopAlarmRinging();
+    } else {
+      await Notifications.dismissAllNotificationsAsync();
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function startAppBlock(
+  punishmentId: string,
+  packages: string[],
+  untilEpochMs: number,
+  redemptionLabel: string
+): Promise<boolean> {
+  try {
+    if (Platform.OS === 'android' && AndroidBlocker?.startAppBlock) {
+      await AndroidBlocker.startAppBlock(punishmentId, packages, untilEpochMs, redemptionLabel);
+      return true;
+    }
+    if (Platform.OS === 'ios') {
+      const da = loadIosDeviceActivity();
+      if (da?.blockSelection) {
+        await da.blockSelection({ activitySelectionId: 'wakerace_punishment' });
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export async function stopAppBlock(punishmentId: string): Promise<boolean> {
+  try {
+    if (Platform.OS === 'android' && AndroidBlocker?.stopAppBlock) {
+      await AndroidBlocker.stopAppBlock(punishmentId);
+      return true;
+    }
+    if (Platform.OS === 'ios') {
+      const da = loadIosDeviceActivity();
+      if (da?.unblockSelection) {
+        await da.unblockSelection({ activitySelectionId: 'wakerace_punishment' });
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export async function getInstalledApps(): Promise<NativeAppInfo[]> {
+  try {
+    if (Platform.OS === 'android' && AndroidBlocker?.getInstalledApps) {
+      const list = await AndroidBlocker.getInstalledApps();
+      if (Array.isArray(list) && list.length > 0) {
+        return list.map((a: any) => ({
+          displayName: a.displayName,
+          packageId: a.packageId,
+          category: 'Installed',
+        }));
+      }
+    }
+  } catch {}
+  return PRESET_BLOCKED_APPS;
+}
+
+export async function getPermissionsStatus(): Promise<NativePermissionsStatus> {
+  const cam = await Camera.getCameraPermissionsAsync();
+  const mic = await Camera.getMicrophonePermissionsAsync();
+  const notif = await Notifications.getPermissionsAsync();
+
+  let exactAlarm = true;
+  let usageStats = false;
+  let overlay = false;
+  let familyControls = false;
+
+  if (Platform.OS === 'android' && AndroidBlocker?.getPermissionsStatus) {
+    try {
+      const res = await AndroidBlocker.getPermissionsStatus();
+      exactAlarm = !!res.exactAlarm;
+      usageStats = !!res.usageStats;
+      overlay = !!res.overlay;
+    } catch {}
+  } else if (Platform.OS === 'ios') {
+    const da = loadIosDeviceActivity();
+    if (da?.getAuthorizationStatus) {
+      try {
+        familyControls = (await da.getAuthorizationStatus()) === 2;
+      } catch {}
+    }
+  }
+
+  return {
+    platform: Platform.OS === 'ios' ? 'ios' : 'android',
+    camera: cam.granted,
+    microphone: mic.granted,
+    notifications: notif.granted,
+    exactAlarm,
+    usageStats,
+    overlay,
+    familyControls,
+  };
+}
+
+export async function requestPermission(kind: string): Promise<boolean> {
+  try {
+    if (kind === 'camera') {
+      const r = await Camera.requestCameraPermissionsAsync();
+      return r.granted;
+    }
+    if (kind === 'microphone') {
+      const r = await Camera.requestMicrophonePermissionsAsync();
+      return r.granted;
+    }
+    if (kind === 'notifications') {
+      const r = await Notifications.requestPermissionsAsync();
+      return r.granted;
+    }
+    if (Platform.OS === 'android' && AndroidBlocker?.requestPermission) {
+      await AndroidBlocker.requestPermission(kind);
+      return true;
+    }
+    if (Platform.OS === 'ios' && kind === 'family_controls') {
+      const da = loadIosDeviceActivity();
+      if (da?.requestAuthorization) {
+        await da.requestAuthorization('individual');
+        return true;
+      }
+    }
+  } catch {}
+  return false;
+}
+
+export async function triggerHaptic(kind: 'light' | 'heavy' | 'success'): Promise<void> {
+  try {
+    if (kind === 'success') {
+      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } else if (kind === 'heavy') {
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    } else {
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+  } catch {}
+}

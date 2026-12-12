@@ -1,0 +1,272 @@
+export type PoseExerciseKind =
+  | 'pushups'
+  | 'squats'
+  | 'situps'
+  | 'jumping_jacks'
+  | 'plank_seconds';
+
+export type PhotoPreset =
+  | 'made_bed'
+  | 'bathroom_sink'
+  | 'glass_of_water'
+  | 'brush_teeth'
+  | 'outside_sky'
+  | 'custom';
+
+export type VerificationMode = 'ai_only' | 'peer_only' | 'ai_with_peer_fallback';
+
+export type AudioChallengeMode =
+  | 'hairdryer_noise'
+  | 'running_water'
+  | 'scream_peak'
+  | 'clap_count'
+  | 'voice_phrase';
+
+export type DifficultyLevel = 'easy' | 'medium' | 'hard' | 'brutal';
+export type TypingPhrasePack = 'motivational' | 'savage_roast' | 'custom';
+
+export type MissionConfig =
+  | { type: 'pose_exercise'; exercise: PoseExerciseKind; target: number }
+  | {
+      type: 'photo_proof';
+      preset: PhotoPreset;
+      custom_prompt?: string | null;
+      verification: VerificationMode;
+    }
+  | {
+      type: 'audio_challenge';
+      mode: AudioChallengeMode;
+      duration_secs: number;
+      target_count?: number | null;
+      phrase?: string | null;
+    }
+  | { type: 'barcode_scan'; expected_code?: string | null; label: string }
+  | { type: 'shake_phone'; target_shakes: number; intensity: DifficultyLevel }
+  | { type: 'step_walk'; target_steps: number }
+  | { type: 'gps_move'; min_meters: number }
+  | { type: 'light_sensor'; min_lux: number; duration_secs: number }
+  | { type: 'math_sprint'; count: number; difficulty: DifficultyLevel }
+  | { type: 'memory_grid'; rounds: number; grid_size: number }
+  | { type: 'typing_race'; phrase_pack: TypingPhrasePack; custom_text?: string | null }
+  | { type: 'stroop_reflex'; target_correct: number };
+
+export interface MissionStep {
+  id: string;
+  config: MissionConfig;
+}
+
+export function newUuid(): string {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+    const r = (Math.random() * 16) | 0;
+    const v = ch === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export type LoserRule =
+  | { type: 'smart_group_size' }
+  | { type: 'fixed_bottom_n'; count: number }
+  | { type: 'dnf_only' }
+  | { type: 'trailing_winner'; grace_seconds: number };
+
+export interface BlockedAppSpec {
+  display_name: string;
+  android_package: string;
+  ios_bundle_id: string;
+  category: string;
+}
+
+export type BlockDurationMode =
+  | { mode: 'hours'; hours: number }
+  | { mode: 'until_end_of_day' }
+  | { mode: 'until_redemption' };
+
+export type PunishmentConfig =
+  | {
+      type: 'app_block';
+      apps: BlockedAppSpec[];
+      duration_mode: BlockDurationMode;
+      redemption?: MissionConfig | null;
+    }
+  | { type: 'shame_badge'; title: string; duration_hours: number }
+  | { type: 'mandatory_selfie' }
+  | { type: 'room_dare_debt'; description: string }
+  | {
+      type: 'tomorrow_sabotage';
+      assigned_by?: string | null;
+      mission?: MissionConfig | null;
+    }
+  | { type: 'points_penalty'; elo_loss: number; break_streak: boolean };
+
+export type PunishmentStatus = 'active' | 'redeemed' | 'expired' | 'peer_approved';
+
+export interface ActivePunishment {
+  id: string;
+  room_id: string;
+  race_id: string;
+  user_id: string;
+  username: string;
+  config: PunishmentConfig;
+  status: PunishmentStatus;
+  created_at: string;
+  expires_at?: string | null;
+  resolved_at?: string | null;
+}
+
+export type TimezoneMode = 'synced_utc' | 'local_time';
+export type AlarmSound =
+  | 'apple_radar'
+  | 'apple_radial'
+  | 'apple_reflection'
+  | 'samsung_homecoming'
+  | 'samsung_bixby'
+  | 'samsung_morning_flower'
+  | 'classic_bell'
+  | 'air_horn'
+  | 'hairdryer_roar';
+
+export interface UserProfile {
+  id: string;
+  username: string;
+  display_name: string;
+  elo: number;
+  streak: number;
+  wins: number;
+  losses: number;
+  vacation_passes: number;
+  completed_challenges: number;
+  is_guest: boolean;
+}
+
+export interface RoomSummary {
+  id: string;
+  name: string;
+  invite_code: string;
+  owner_id: string;
+  max_members: number;
+  member_count: number;
+  alarm_count: number;
+  created_at: string;
+}
+
+export interface RoomMember {
+  user_id: string;
+  username: string;
+  display_name: string;
+  role: string;
+  elo: number;
+  streak: number;
+  wins: number;
+  losses: number;
+  shame_badge?: string | null;
+}
+
+export interface SharedAlarm {
+  id: string;
+  room_id: string;
+  title: string;
+  hour: number;
+  minute: number;
+  repeat_days: number[];
+  timezone_mode: TimezoneMode;
+  enabled: boolean;
+  sound: AlarmSound;
+  fade_in_secs: number;
+  lock_window_minutes: number;
+  race_timeout_minutes: number;
+  wake_up_check_minutes?: number | null;
+  missions: MissionStep[];
+  loser_rule: LoserRule;
+  punishments: PunishmentConfig[];
+  created_at: string;
+}
+
+export interface RoomDetail {
+  id: string;
+  name: string;
+  invite_code: string;
+  owner_id: string;
+  max_members: number;
+  created_at: string;
+  weekly_pot_points: number;
+  weekend_free_votes: string[];
+  members: RoomMember[];
+  alarms: SharedAlarm[];
+  active_punishments: ActivePunishment[];
+}
+
+export type ParticipantStatus = 'ringing' | 'racing' | 'finished' | 'dnf';
+
+export interface RaceParticipantState {
+  user_id: string;
+  username: string;
+  is_bot: boolean;
+  status: ParticipantStatus;
+  current_step: number;
+  total_steps: number;
+  step_progress_pct: number;
+  dismissed_at?: string | null;
+  finished_at?: string | null;
+  finish_elapsed_ms?: number | null;
+  rank?: number | null;
+  is_loser: boolean;
+}
+
+export interface RaceSummary {
+  id: string;
+  room_id: string;
+  alarm_id: string;
+  started_at: string;
+  deadline_at: string;
+  finished_at?: string | null;
+  loser_rule: LoserRule;
+  is_simulation: boolean;
+  participants: RaceParticipantState[];
+}
+
+export interface PhotoProofSubmission {
+  id: string;
+  race_id: string;
+  room_id: string;
+  user_id: string;
+  username: string;
+  step_index: number;
+  prompt: string;
+  image_base64: string;
+  status: 'pending_peer' | 'approved' | 'rejected';
+  ai_reason?: string | null;
+  approvals: number;
+  rejections: number;
+  created_at: string;
+}
+
+export interface RoomChatMessage {
+  id: string;
+  room_id: string;
+  user_id?: string | null;
+  username: string;
+  kind: string;
+  body: string;
+  created_at: string;
+}
+
+export type ServerEvent =
+  | { type: 'connected'; user_id: string }
+  | { type: 'pong' }
+  | { type: 'race_started'; race: RaceSummary }
+  | { type: 'race_updated'; race: RaceSummary }
+  | { type: 'photo_proof_submitted'; proof: PhotoProofSubmission }
+  | {
+      type: 'photo_proof_resolved';
+      proof_id: string;
+      race_id: string;
+      user_id: string;
+      step_index: number;
+      approved: boolean;
+      reason?: string | null;
+    }
+  | { type: 'race_finished'; race: RaceSummary; loser_ids: string[] }
+  | { type: 'punishment_issued'; punishment: ActivePunishment }
+  | { type: 'punishment_lifted'; punishment_id: string; user_id: string; room_id: string }
+  | { type: 'room_chat_message'; message: RoomChatMessage }
+  | { type: 'room_updated'; room_id: string };

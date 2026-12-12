@@ -1,0 +1,525 @@
+import React, { useState } from 'react';
+import { Modal, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Check, Plus, Trash2, Volume2, X } from 'lucide-react-native';
+import { COLORS, UI } from '../theme';
+import { useI18n } from '../i18n';
+import { ApiClient } from '../lib/api';
+import { ALARM_SOUND_OPTIONS, playToneBurst } from '../lib/alarmAudio';
+import { formatMissionLabel } from '../lib/missionLabels';
+import { PRESET_BLOCKED_APPS } from '../lib/nativeBlocker';
+import {
+  AlarmSound,
+  BlockDurationMode,
+  LoserRule,
+  MissionConfig,
+  MissionStep,
+  newUuid,
+  PunishmentConfig,
+} from '../lib/types';
+import { SpringButton } from './Motion';
+
+interface Props {
+  visible: boolean;
+  api: ApiClient;
+  roomId: string;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+const MISSION_TEMPLATES: { key: string; make: () => MissionConfig }[] = [
+  { key: 'pose_pushups', make: () => ({ type: 'pose_exercise', exercise: 'pushups', target: 10 }) },
+  { key: 'pose_squats', make: () => ({ type: 'pose_exercise', exercise: 'squats', target: 15 }) },
+  { key: 'pose_situps', make: () => ({ type: 'pose_exercise', exercise: 'situps', target: 15 }) },
+  {
+    key: 'pose_jumping_jacks',
+    make: () => ({ type: 'pose_exercise', exercise: 'jumping_jacks', target: 20 }),
+  },
+  {
+    key: 'pose_plank_seconds',
+    make: () => ({ type: 'pose_exercise', exercise: 'plank_seconds', target: 30 }),
+  },
+  {
+    key: 'photo_made_bed',
+    make: () => ({ type: 'photo_proof', preset: 'made_bed', verification: 'ai_with_peer_fallback' }),
+  },
+  {
+    key: 'photo_brush_teeth',
+    make: () => ({
+      type: 'photo_proof',
+      preset: 'brush_teeth',
+      verification: 'ai_with_peer_fallback',
+    }),
+  },
+  {
+    key: 'photo_glass_of_water',
+    make: () => ({
+      type: 'photo_proof',
+      preset: 'glass_of_water',
+      verification: 'ai_with_peer_fallback',
+    }),
+  },
+  {
+    key: 'photo_outside_sky',
+    make: () => ({ type: 'photo_proof', preset: 'outside_sky', verification: 'peer_only' }),
+  },
+  {
+    key: 'photo_custom',
+    make: () => ({
+      type: 'photo_proof',
+      preset: 'custom',
+      custom_prompt: 'Hold a spoon in the kitchen',
+      verification: 'peer_only',
+    }),
+  },
+  {
+    key: 'audio_hairdryer_noise',
+    make: () => ({ type: 'audio_challenge', mode: 'hairdryer_noise', duration_secs: 5 }),
+  },
+  {
+    key: 'audio_clap_count',
+    make: () => ({
+      type: 'audio_challenge',
+      mode: 'clap_count',
+      duration_secs: 10,
+      target_count: 8,
+    }),
+  },
+  {
+    key: 'light_sensor',
+    make: () => ({ type: 'light_sensor', min_lux: 250, duration_secs: 10 }),
+  },
+  {
+    key: 'barcode_scan',
+    make: () => ({ type: 'barcode_scan', label: 'Toothpaste / Coffee' }),
+  },
+  {
+    key: 'shake_phone',
+    make: () => ({ type: 'shake_phone', target_shakes: 25, intensity: 'medium' }),
+  },
+  { key: 'step_walk', make: () => ({ type: 'step_walk', target_steps: 50 }) },
+  { key: 'gps_move', make: () => ({ type: 'gps_move', min_meters: 40 }) },
+  { key: 'math_sprint', make: () => ({ type: 'math_sprint', count: 3, difficulty: 'medium' }) },
+  { key: 'memory_grid', make: () => ({ type: 'memory_grid', rounds: 2, grid_size: 3 }) },
+  { key: 'typing_race', make: () => ({ type: 'typing_race', phrase_pack: 'savage_roast' }) },
+  { key: 'stroop_reflex', make: () => ({ type: 'stroop_reflex', target_correct: 5 }) },
+];
+
+export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Props) {
+  const { t, lang } = useI18n();
+  const [title, setTitle] = useState('07:00 Morning Alarm');
+  const [hourStr, setHourStr] = useState('07');
+  const [minuteStr, setMinuteStr] = useState('00');
+  const [sound, setSound] = useState<AlarmSound>('apple_radar');
+  const [lockMins, setLockMins] = useState('30');
+  const [timeoutMins, setTimeoutMins] = useState('15');
+
+  const [missions, setMissions] = useState<MissionStep[]>([
+    { id: newUuid(), config: { type: 'pose_exercise', exercise: 'pushups', target: 10 } },
+    {
+      id: newUuid(),
+      config: { type: 'photo_proof', preset: 'made_bed', verification: 'ai_with_peer_fallback' },
+    },
+  ]);
+  const [showMissionPicker, setShowMissionPicker] = useState(false);
+
+  const [loserRuleType, setLoserRuleType] = useState<
+    'smart_group_size' | 'fixed_bottom_n' | 'dnf_only' | 'trailing_winner'
+  >('smart_group_size');
+
+  const [selectedApps, setSelectedApps] = useState<string[]>([
+    'com.instagram.android',
+    'com.zhiliaoapp.musically',
+  ]);
+  const [blockDuration, setBlockDuration] = useState<
+    'hours' | 'until_end_of_day' | 'until_redemption'
+  >('until_redemption');
+  const [redemptionTarget, setRedemptionTarget] = useState('50');
+  const [shameBadge, setShameBadge] = useState(false);
+  const [mandatorySelfie, setMandatorySelfie] = useState(false);
+  const [sabotage, setSabotage] = useState(false);
+  const [customDare, setCustomDare] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const toggleApp = (pkg: string) => {
+    setSelectedApps((prev) =>
+      prev.includes(pkg) ? prev.filter((p) => p !== pkg) : [...prev, pkg]
+    );
+  };
+
+  const addMission = (cfg: MissionConfig) => {
+    setMissions((prev) => [...prev, { id: newUuid(), config: cfg }]);
+    setShowMissionPicker(false);
+  };
+
+  const handleSave = async () => {
+    if (missions.length === 0) return;
+    setSaving(true);
+    try {
+      const hour = Math.min(23, Math.max(0, parseInt(hourStr, 10) || 7));
+      const minute = Math.min(59, Math.max(0, parseInt(minuteStr, 10) || 0));
+
+      const loser_rule: LoserRule =
+        loserRuleType === 'smart_group_size'
+          ? { type: 'smart_group_size' }
+          : loserRuleType === 'fixed_bottom_n'
+            ? { type: 'fixed_bottom_n', count: 2 }
+            : loserRuleType === 'dnf_only'
+              ? { type: 'dnf_only' }
+              : { type: 'trailing_winner', grace_seconds: 60 };
+
+      const punishments: PunishmentConfig[] = [];
+      if (selectedApps.length > 0) {
+        const duration_mode: BlockDurationMode =
+          blockDuration === 'hours'
+            ? { mode: 'hours', hours: 4 }
+            : blockDuration === 'until_end_of_day'
+              ? { mode: 'until_end_of_day' }
+              : { mode: 'until_redemption' };
+
+        punishments.push({
+          type: 'app_block',
+          apps: PRESET_BLOCKED_APPS.filter((a) => selectedApps.includes(a.packageId)).map((a) => ({
+            display_name: a.displayName,
+            android_package: a.packageId,
+            ios_bundle_id: a.packageId,
+            category: a.category,
+          })),
+          duration_mode,
+          redemption: {
+            type: 'pose_exercise',
+            exercise: 'pushups',
+            target: Math.max(1, parseInt(redemptionTarget, 10) || 50),
+          },
+        });
+      }
+      if (shameBadge) {
+        punishments.push({ type: 'shame_badge', title: 'Snoozer of the Day', duration_hours: 24 });
+      }
+      if (mandatorySelfie) {
+        punishments.push({ type: 'mandatory_selfie' });
+      }
+      if (sabotage) {
+        punishments.push({ type: 'tomorrow_sabotage', assigned_by: null, mission: null });
+      }
+      if (customDare.trim()) {
+        punishments.push({ type: 'room_dare_debt', description: customDare.trim() });
+      }
+      punishments.push({ type: 'points_penalty', elo_loss: 20, break_streak: true });
+
+      await api.createAlarm(roomId, {
+        title: title.trim() || 'WakeRace Alarm',
+        hour,
+        minute,
+        repeat_days: [1, 2, 3, 4, 5],
+        timezone_mode: 'local_time',
+        sound,
+        fade_in_secs: 15,
+        lock_window_minutes: Math.max(0, parseInt(lockMins, 10) || 30),
+        race_timeout_minutes: Math.max(1, parseInt(timeoutMins, 10) || 15),
+        wake_up_check_minutes: 5,
+        missions,
+        loser_rule,
+        punishments,
+      });
+      onSaved();
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent={false}>
+      <View style={styles.screen}>
+        <View style={styles.header}>
+          <Text style={styles.headerTitle}>{t.builder.title}</Text>
+          <SpringButton style={UI.pill} onPress={onClose}>
+            <X size={18} color={COLORS.text} />
+          </SpringButton>
+        </View>
+
+        <ScrollView contentContainerStyle={styles.body}>
+          <Text style={styles.label}>{t.builder.alarmTitle}</Text>
+          <TextInput style={UI.input} value={title} onChangeText={setTitle} />
+
+          <Text style={styles.label}>{t.builder.timeLabel}</Text>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <TextInput
+              style={[UI.input, { flex: 1, textAlign: 'center', fontSize: 22, fontWeight: '900' }]}
+              value={hourStr}
+              onChangeText={setHourStr}
+              keyboardType="numeric"
+              maxLength={2}
+            />
+            <Text style={{ color: COLORS.text, fontSize: 26, alignSelf: 'center' }}>:</Text>
+            <TextInput
+              style={[UI.input, { flex: 1, textAlign: 'center', fontSize: 22, fontWeight: '900' }]}
+              value={minuteStr}
+              onChangeText={setMinuteStr}
+              keyboardType="numeric"
+              maxLength={2}
+            />
+          </View>
+
+          <Text style={styles.label}>{t.builder.soundLabel}</Text>
+          <View style={styles.chipWrap}>
+            {ALARM_SOUND_OPTIONS.map((opt) => (
+              <SpringButton
+                key={opt.id}
+                style={[styles.chip, sound === opt.id && styles.chipActive]}
+                onPress={() => {
+                  setSound(opt.id);
+                  playToneBurst(opt.id);
+                }}
+              >
+                <Volume2 size={13} color={sound === opt.id ? '#FFFFFF' : COLORS.textMuted} />
+                <Text style={[styles.chipText, sound === opt.id && { color: '#FFFFFF' }]}>
+                  {lang === 'sr' ? opt.labelSr : opt.label}
+                </Text>
+              </SpringButton>
+            ))}
+          </View>
+
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>{t.builder.lockWindow}</Text>
+              <TextInput
+                style={UI.input}
+                value={lockMins}
+                onChangeText={setLockMins}
+                keyboardType="numeric"
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>{t.builder.timeoutMins}</Text>
+              <TextInput
+                style={UI.input}
+                value={timeoutMins}
+                onChangeText={setTimeoutMins}
+                keyboardType="numeric"
+              />
+            </View>
+          </View>
+
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>{t.builder.missionsTitle}</Text>
+            <SpringButton
+              style={[UI.pill, { borderColor: COLORS.primary }]}
+              onPress={() => setShowMissionPicker((v) => !v)}
+            >
+              <Text style={{ color: COLORS.primary, fontWeight: '800', fontSize: 12 }}>
+                {t.builder.addMission}
+              </Text>
+            </SpringButton>
+          </View>
+
+          {showMissionPicker && (
+            <View style={[UI.card, { gap: 6 }]}>
+              {MISSION_TEMPLATES.map((tpl) => {
+                const cfg = tpl.make();
+                return (
+                  <SpringButton
+                    key={tpl.key}
+                    style={styles.tplRow}
+                    onPress={() => addMission(cfg)}
+                  >
+                    <Plus size={14} color={COLORS.mint} />
+                    <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: '600' }}>
+                      {formatMissionLabel(cfg, t)}
+                    </Text>
+                  </SpringButton>
+                );
+              })}
+            </View>
+          )}
+
+          {missions.map((m, idx) => (
+            <View key={m.id} style={styles.missionRow}>
+              <Text style={{ color: COLORS.text, flex: 1, fontWeight: '700', fontSize: 13 }}>
+                {idx + 1}. {formatMissionLabel(m.config, t)}
+              </Text>
+              {missions.length > 1 && (
+                <SpringButton
+                  onPress={() => setMissions((prev) => prev.filter((x) => x.id !== m.id))}
+                >
+                  <Trash2 size={16} color={COLORS.crimson} />
+                </SpringButton>
+              )}
+            </View>
+          ))}
+
+          <Text style={styles.sectionTitle}>{t.builder.loserRuleTitle}</Text>
+          <View style={{ gap: 6 }}>
+            {(
+              [
+                ['smart_group_size', t.builder.loserSmart],
+                ['fixed_bottom_n', t.builder.loserBottomN],
+                ['dnf_only', t.builder.loserDnf],
+                ['trailing_winner', t.builder.loserTrailing],
+              ] as const
+            ).map(([k, lbl]) => (
+              <SpringButton
+                key={k}
+                style={[styles.radioRow, loserRuleType === k && styles.radioRowActive]}
+                onPress={() => setLoserRuleType(k)}
+              >
+                <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: '700' }}>{lbl}</Text>
+                {loserRuleType === k && <Check size={16} color={COLORS.mint} />}
+              </SpringButton>
+            ))}
+          </View>
+
+          <Text style={styles.sectionTitle}>{t.builder.punishmentsTitle}</Text>
+          <Text style={styles.label}>{t.builder.blockAppsLabel}</Text>
+          <View style={styles.chipWrap}>
+            {PRESET_BLOCKED_APPS.map((app) => {
+              const active = selectedApps.includes(app.packageId);
+              return (
+                <SpringButton
+                  key={app.packageId}
+                  style={[styles.chip, active && styles.chipDanger]}
+                  onPress={() => toggleApp(app.packageId)}
+                >
+                  <Text style={[styles.chipText, active && { color: COLORS.crimson }]}>
+                    {app.displayName}
+                  </Text>
+                </SpringButton>
+              );
+            })}
+          </View>
+
+          <Text style={styles.label}>{t.builder.durationLabel}</Text>
+          <View style={styles.chipWrap}>
+            {(
+              [
+                ['hours', t.builder.dur4h],
+                ['until_end_of_day', t.builder.durMidnight],
+                ['until_redemption', t.builder.durRedemption],
+              ] as const
+            ).map(([k, lbl]) => (
+              <SpringButton
+                key={k}
+                style={[styles.chip, blockDuration === k && styles.chipActive]}
+                onPress={() => setBlockDuration(k)}
+              >
+                <Text style={[styles.chipText, blockDuration === k && { color: '#FFFFFF' }]}>
+                  {lbl}
+                </Text>
+              </SpringButton>
+            ))}
+          </View>
+
+          <Text style={styles.label}>{t.builder.redemptionLabel} (Push-ups)</Text>
+          <TextInput
+            style={UI.input}
+            value={redemptionTarget}
+            onChangeText={setRedemptionTarget}
+            keyboardType="numeric"
+          />
+
+          <View style={styles.toggleRow}>
+            <Text style={styles.toggleText}>{t.builder.shameBadgeToggle}</Text>
+            <Switch value={shameBadge} onValueChange={setShameBadge} />
+          </View>
+          <View style={styles.toggleRow}>
+            <Text style={styles.toggleText}>{t.builder.selfieToggle}</Text>
+            <Switch value={mandatorySelfie} onValueChange={setMandatorySelfie} />
+          </View>
+          <View style={styles.toggleRow}>
+            <Text style={styles.toggleText}>{t.builder.sabotageToggle}</Text>
+            <Switch value={sabotage} onValueChange={setSabotage} />
+          </View>
+
+          <Text style={styles.label}>{t.builder.dareLabel}</Text>
+          <TextInput
+            style={UI.input}
+            value={customDare}
+            onChangeText={setCustomDare}
+            placeholder="e.g. Buy coffee for the winner"
+            placeholderTextColor={COLORS.textDim}
+          />
+
+          <SpringButton
+            style={[UI.primaryBtn, { marginTop: 12 }]}
+            onPress={handleSave}
+            disabled={saving}
+          >
+            <Text style={UI.primaryBtnText}>{t.builder.saveAlarm}</Text>
+          </SpringButton>
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: COLORS.bg },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 18,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  headerTitle: { color: COLORS.text, fontSize: 19, fontWeight: '900' },
+  body: { padding: 18, gap: 12, paddingBottom: 50 },
+  label: { color: COLORS.textMuted, fontSize: 12, fontWeight: '700', marginTop: 4 },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  sectionTitle: { color: COLORS.text, fontSize: 16, fontWeight: '900', marginTop: 6 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.glass,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  chipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  chipDanger: { backgroundColor: COLORS.crimsonSoft, borderColor: COLORS.crimson },
+  chipText: { color: COLORS.textMuted, fontSize: 12, fontWeight: '700' },
+  tplRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  missionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.glassElevated,
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  radioRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: COLORS.glass,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
+  },
+  radioRowActive: { backgroundColor: COLORS.primarySoft, borderColor: COLORS.primary },
+  toggleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 6,
+  },
+  toggleText: { color: COLORS.text, fontSize: 13, fontWeight: '600', flex: 1 },
+});

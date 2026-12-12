@@ -1,0 +1,125 @@
+# WakeRace
+
+**Wake up first. Or pay the price.**
+
+[![CI](https://github.com/KviinzY/wakerace/actions/workflows/ci.yml/badge.svg)](https://github.com/KviinzY/wakerace/actions/workflows/ci.yml)
+[![Release](https://github.com/KviinzY/wakerace/actions/workflows/release.yml/badge.svg)](https://github.com/KviinzY/wakerace/releases/latest)
+![Platforms](https://img.shields.io/badge/platforms-Android%20%7C%20iPhone%20%7C%20Web%20%7C%20Rust-7C5CFF)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2EE5B5.svg)](LICENSE)
+
+**WakeRace** is a competitive multiplayer morning alarm app for **Android**, **iPhone (100% Free Web App + Apple Shortcuts)**, and **Web**. Friends create or join shared alarm rooms (**2 to 20 players**), silence the ringing alarm normally with one tap, and immediately race head-to-head through fully customizable morning missions — AI camera push-ups & plank, live object-detected photo proofs (made bed, glass of water, toothbrush, bathroom sink), sound & sensor challenges, and brain sprints.
+
+If you finish last — or DNF before the deadline — **WakeRace enforces real consequences**: blocking Instagram, TikTok, YouTube, and games for X hours, until midnight, or until you complete a **Redemption Task** (e.g., 50 extra push-ups), plus Wall of Shame badges, mandatory sleepy selfies, and **Tomorrow's Sabotage**.
+
+*(Srpski: Takmičarska multiplayer alarm aplikacija za Android i iPhone. Svi u sobi imaju zajednički alarm — čim ugasiš zvono ulaziš u trku uživo sa kamerom, AI proverom sklekova i nameštenog kreveta, i kaznama za najsporije. Podrazumevani jezik je engleski sa brzim prebacivanjem na srpski u Podešavanjima.)*
+
+---
+
+## Download & Install (100% Free)
+
+| Platform | How to Use / Install | Details |
+| :--- | :--- | :--- |
+| **Android** | **[`WakeRace-Android.apk`](https://github.com/KviinzY/wakerace/releases/latest)** | Download & install directly in 5 seconds (enable *"Install unknown apps"* if prompted). Includes native Kotlin `AlarmManager`, `UsageStatsManager`, and `SYSTEM_ALERT_WINDOW` lock overlay. |
+| **iPhone (Free)** | **[Open Web App](https://kviinzy.github.io/wakerace/)** + **Apple Shortcuts** | Open **[`kviinzy.github.io/wakerace`](https://kviinzy.github.io/wakerace/)** in Safari → Share → **Add to Home Screen**. Copy your 2 Shortcut links from **Settings** so your iPhone alarm launches WakeRace automatically and Apple Shortcuts locks Instagram/TikTok whenever you lose! |
+| **Web / Desktop** | **[GitHub Pages](https://kviinzy.github.io/wakerace/)** or [`WakeRace-Web.zip`](https://github.com/KviinzY/wakerace/releases/latest) | Instant browser build or self-hosted static zip. |
+| **Multiplayer Server** | **[Deploy Free to Render](https://render.com/deploy?repo=https://github.com/KviinzY/wakerace)** or [`wakerace-server`](https://github.com/KviinzY/wakerace/releases/latest) | 1-click free cloud server for live multiplayer rooms across phones (`Dockerfile` + `render.yaml` included). |
+
+---
+
+## Host the Multiplayer Server (1-Click Free Deploy)
+
+GitHub Pages and GitHub Releases host the frontend & `.apk` installer, while friends across different phones and networks connect to one shared Rust multiplayer server:
+
+1. Click **[Deploy to Render](https://render.com/deploy?repo=https://github.com/KviinzY/wakerace)** and sign in with GitHub (Free plan, zero credit card required).
+2. *(Optional)* Add `GEMINI_API_KEY` in Render Environment Variables if you want Gemini Vision fallback alongside free on-device MediaPipe & peer photo voting.
+3. Copy your live Render URL (e.g. `https://wakerace-server.onrender.com`) and paste it in WakeRace **Settings → Backend Server URL** — or add it once as a GitHub Repository Variable (`Settings → Secrets and variables → Actions → Variables → WAKERACE_SERVER_URL`) so every future `.apk` and GitHub Pages build connects automatically.
+
+---
+
+## For iPhone Users
+
+No paid developer account, PC sideloading, or 7-day re-signing needed:
+
+1. **Install the App on Home Screen**: Open **`https://kviinzy.github.io/wakerace/`** in **Safari** → tap **Share** → **Add to Home Screen**. Sign in and join your friends' room with their invite code.
+2. **Set Your Normal iPhone Alarm**: Set a regular iPhone **Clock alarm** (for example `07:00`) matching your room's shared wake-up time.
+3. **Auto-Launch Into the Race**: Open the built-in Apple **Shortcuts** app → **Automation** → **`+`** → **Alarm** → **Is Stopped** → select **Run Immediately** → add action **Open URLs** (`https://kviinzy.github.io/wakerace/`).  
+   The moment you stop your morning alarm, iPhone launches WakeRace automatically straight into your lobby/live race so you can film push-ups, made bed, and complete your tasks via Safari camera!
+4. *(Optional — Free App Blocker)* Open **Settings** inside WakeRace and copy your personal status link (`/api/ios-shortcut/status/YOUR_NAME`). Then in **Shortcuts → Automation → App → Is Opened** (select Instagram, TikTok, YouTube) → **Run Immediately**:
+   - **Get Contents of URL** (your status link)
+   - **If** `Contents of URL` is `LOCKED` → **Go to Home Screen** (or **Lock Screen**).
+
+---
+
+## Screenshots
+
+| Home (2–4 Players: Bottom 1 Punished) | Home (5–20 Players: Bottom 2 Punished) | Live Squad Standings Drawer | Serbian Language & Alarm Tester |
+| :---: | :---: | :---: | :---: |
+| ![Home 4 Players](docs/screenshots/home_4p.png) | ![Home 5 Players](docs/screenshots/home_5p.png) | ![Live Standings Drawer](docs/screenshots/side_drawer.png) | ![Settings Serbian](docs/screenshots/settings_sr.png) |
+
+---
+
+## Core Features
+
+### Multiplayer Rooms & Auto-Synced Loser Rules
+- **Custom Lobbies (2–20 Players)**: Open a room with a 6-character invite code and adjust lobby size cleanly with `- / +`.
+- **Smart Auto-Rule**: Automatically syncs to lobby size — **Bottom 1 punished** when `< 5` players, **Bottom 2 punished** when `5+` players (+ all DNFs). Also supports Fixed Bottom N, DNF Only, and Trailing Winner grace timers.
+- **Live Squad Standings Drawer**: Slide-over drawer during every race showing each friend's live progress, Dawn Mint `COMPLETED ✓` badges (`1ST`, `2ND`, `3RD`), and `DANGER` warnings.
+
+### 12+ Customizable Morning Missions
+- **AI Camera Pose Exercises (Dual-Angle Anti-Cheat)**: Push-ups, Squats, Sit-ups, Jumping Jacks, and Plank Hold powered by MediaPipe `PoseLandmarker`.
+  - **Works Front-Facing AND Side-Profile**: Set your phone steady on the floor directly in front of you (no need for knees/ankles to show) OR horizontally from the side.
+  - **Strict Anti-Cheat**: Rejects holding the phone near your face, sitting in a chair, wrist drift across the frame, and phone shaking via accelerometer/`DeviceMotion`.
+- **Live On-Device AI Object Detection & Photo Proofs**: Powered locally on-device by MediaPipe `ObjectDetector` (`efficientdet_lite0.tflite`) — draws a live Mint bounding box and auto-verifies when held steady (`Made Bed`, `Glass of Water`, `Brush Teeth`, `Bathroom Sink`) with zero API keys required, plus optional Gemini Vision & Peer Voting for custom/outdoor challenges.
+- **Audio & Sensor Missions**: Hairdryer / Vacuum roar, Running Water, Scream Peak (dB), Clap Counter, Voice Wake Phrase, Bright Light Sensor (15s), Barcode / QR Scanner, Shake Phone, Pedometer Steps, GPS Move Outside.
+- **Brain Sprints**: Math Sprint, Memory Tile Grid, Typing Speed Race, Stroop Color Reflex.
+
+### Punishments, Rewards & Quality of Life
+- **App Blocker & Redemption**: Block Instagram, TikTok, YouTube, Games, or custom apps for `4h`, `Until Midnight`, or **Until Redemption Task Completed** (e.g., 50 push-ups).
+- **Social Consequences**: 24h `"Snoozer of the Day"` Wall of Shame badge, Mandatory Sleepy Selfie, **Tomorrow's Sabotage** (winner picks extra task for tomorrow), Custom Room Dare Debt, and Weekly Stake Pot.
+- **Earned Jokers**: Everyone starts with **0 Jokers** and earns **+1 Joker** for every **10 completed alarm challenges** (plus Weekend Free Day room voting).
+- **Apple & Samsung Alarm Sounds**: Includes synthesized **Apple** (`Radar`, `Radial`, `Reflection`), **Samsung** (`Homecoming`, `Bixby Alarm`, `Morning Flower`), and Classic tones.
+- **Midnight Dawn UI & Dual Language**: Dark glassmorphism design with animated topographic contours and spring/slide transitions, **100% English by default** with instant **Serbian (`Srpski`)** toggle in Settings.
+
+---
+
+## Architecture
+
+- **`mobile/`**: React Native (Expo SDK 58 + TypeScript) targeting Android `.apk` and Web (`Midnight Dawn` UI, MediaPipe Pose & Object detection, native Kotlin `WakeRaceBlocker` Expo config plugin + Apple Shortcuts bridge).
+- **`crates/shared` & `crates/server`**: Rust (`Axum` + `SQLite` + `WebSockets` + optional Gemini Vision REST verification) multiplayer race engine and built-in 2–20 player Bot Simulator.
+- **`supabase/schema.sql`**: Optional PostgreSQL + Realtime schema.
+
+---
+
+## Running Locally & Testing
+
+```bash
+# 1. Start the Rust multiplayer server (listens on http://127.0.0.1:8080)
+cargo run -p wakerace-server
+
+# 2. Run Rust tests & static lints
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+
+# 3. Start the mobile/web app
+cd mobile
+npm install
+npx expo start        # Press 'w' for Web or scan QR with Expo Go
+
+# 4. Run Mobile TypeScript checks, Vitest unit tests, and Web export
+npm run typecheck
+npm run test
+npm run build:web
+```
+
+---
+
+## Contributors
+
+- **[@KviinzY](https://github.com/KviinzY)** — Creator & Product Owner
+- **[@gemini-code-assist](https://github.com/gemini-code-assist)** — AI Engineering Co-Author (Google Antigravity)
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).

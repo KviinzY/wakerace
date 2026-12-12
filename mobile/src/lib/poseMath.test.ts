@@ -1,0 +1,296 @@
+import { describe, expect, it } from 'vitest';
+import {
+  calculateAngleDeg,
+  createInitialPoseState,
+  Landmark2D,
+  PoseTrackerState,
+  stepPoseTracker,
+} from './poseMath';
+
+function blankLandmarks(visibility = 0.95): Landmark2D[] {
+  return Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility }));
+}
+
+function makeHorizontalPushupFrame(
+  shoulderY: number,
+  elbowOffset: { x: number; y: number },
+  wristX = 0.25,
+  wristY = 0.72
+): Landmark2D[] {
+  const lm = blankLandmarks(0.95);
+  lm[0] = { x: 0.18, y: shoulderY - 0.04, visibility: 0.95 }; // nose
+  // Right side aligned horizontally across frame (shoulder 0.26 -> hip 0.52 -> ankle 0.80)
+  lm[12] = { x: 0.26, y: shoulderY, visibility: 0.95 };
+  lm[14] = { x: 0.26 + elbowOffset.x, y: shoulderY + elbowOffset.y, visibility: 0.95 };
+  lm[16] = { x: wristX, y: wristY, visibility: 0.95 };
+  lm[24] = { x: 0.52, y: 0.52, visibility: 0.95 };
+  lm[26] = { x: 0.66, y: 0.56, visibility: 0.95 };
+  lm[28] = { x: 0.80, y: 0.60, visibility: 0.95 };
+  return lm;
+}
+
+function armPushups(startTime = 0): PoseTrackerState {
+  let st = createInitialPoseState();
+  // Extended arm plank: shoulder (0.26, 0.42), elbow (0.255, 0.57), wrist (0.25, 0.72) => ~180 deg
+  const upFrame = makeHorizontalPushupFrame(0.42, { x: -0.005, y: 0.15 });
+  for (let t = startTime; t <= startTime + 1000; t += 200) {
+    st = stepPoseTracker(st, 'pushups', upFrame, t);
+  }
+  return st;
+}
+
+describe('poseMath anti-cheat', () => {
+  it('calculates 90 degree joint angles accurately', () => {
+    const angle = calculateAngleDeg({ x: 0, y: 1 }, { x: 0, y: 0 }, { x: 1, y: 0 });
+    expect(Math.round(angle)).toBe(90);
+  });
+
+  it('NEVER counts pushups when only face/shoulders are visible (holding phone 10cm from face)', () => {
+    let st = createInitialPoseState();
+    const faceOnly = blankLandmarks(0.05);
+    faceOnly[0] = { x: 0.5, y: 0.45, visibility: 0.99 };
+    faceOnly[11] = { x: 0.35, y: 0.8, visibility: 0.9 };
+    faceOnly[12] = { x: 0.65, y: 0.8, visibility: 0.9 };
+    // Lower body hallucinated off-screen or invisible
+    faceOnly[24] = { x: 0.5, y: 1.4, visibility: 0.2 };
+    faceOnly[28] = { x: 0.5, y: 1.9, visibility: 0.1 };
+
+    for (let t = 0; t <= 3000; t += 100) {
+      st = stepPoseTracker(st, 'pushups', faceOnly, t);
+    }
+    expect(st.reps).toBe(0);
+    expect(st.phase).toBe('disarmed');
+    expect(st.feedbackCode).toBe('body_not_visible');
+  });
+
+  it('NEVER counts pushups while sitting upright in a chair even with full body visible', () => {
+    let st = createInitialPoseState();
+    const sitting = blankLandmarks(0.95);
+    sitting[0] = { x: 0.5, y: 0.15, visibility: 0.95 };
+    sitting[12] = { x: 0.5, y: 0.28, visibility: 0.95 }; // vertical torso above hip
+    sitting[14] = { x: 0.5, y: 0.45, visibility: 0.95 };
+    sitting[16] = { x: 0.5, y: 0.60, visibility: 0.95 };
+    sitting[24] = { x: 0.5, y: 0.58, visibility: 0.95 };
+    sitting[26] = { x: 0.5, y: 0.76, visibility: 0.95 };
+    sitting[28] = { x: 0.5, y: 0.92, visibility: 0.95 };
+
+    for (let t = 0; t <= 2000; t += 100) {
+      st = stepPoseTracker(st, 'pushups', sitting, t);
+    }
+    expect(st.reps).toBe(0);
+    expect(st.feedbackCode).toBe('get_horizontal');
+  });
+
+  it('immediately disarms and ignores reps when phone accelerometer detects movement/shaking', () => {
+    let st = armPushups(0);
+    expect(st.phase).toBe('up');
+
+    const downFrame = makeHorizontalPushupFrame(0.56, { x: 0.12, y: 0.14 });
+    st = stepPoseTracker(st, 'pushups', downFrame, 1200, true);
+    expect(st.phase).toBe('disarmed');
+    expect(st.feedbackCode).toBe('camera_moving');
+    expect(st.reps).toBe(0);
+  });
+
+  it('disarms if wrists drift across the camera frame (phone shaking without accelerometer)', () => {
+    let st = armPushups(0);
+    expect(st.phase).toBe('up');
+
+    // Shift wrist horizontally by 0.20 (impossible if hands are planted on the floor)
+    const shakenFrame = makeHorizontalPushupFrame(0.56, { x: 0.12, y: 0.14 }, 0.45, 0.72);
+    st = stepPoseTracker(st, 'pushups', shakenFrame, 1200, false);
+    st = stepPoseTracker(st, 'pushups', shakenFrame, 1250, false);
+    expect(st.phase).toBe('disarmed');
+    expect(st.feedbackCode).toBe('camera_moving');
+    expect(st.reps).toBe(0);
+  });
+
+  it('counts 1 clean pushup only after arming + sustained down + sustained full extension >= 750ms', () => {
+    let st = armPushups(0);
+    expect(st.phase).toBe('up');
+
+    // Lower chest (shoulderY 0.42 -> 0.58) with bent elbow (<88 deg) for 5 frames
+    const downFrame = makeHorizontalPushupFrame(0.58, { x: 0.13, y: 0.13 });
+    for (let i = 0; i < 5; i++) {
+      st = stepPoseTracker(st, 'pushups', downFrame, 1200 + i * 90);
+    }
+    expect(st.phase).toBe('down');
+    expect(st.reps).toBe(0);
+
+    // Push all the way back up for 6 frames (total rep >= 750ms)
+    const upFrame = makeHorizontalPushupFrame(0.42, { x: -0.005, y: 0.15 });
+    let sawRepCounted = false;
+    for (let i = 0; i < 6; i++) {
+      st = stepPoseTracker(st, 'pushups', upFrame, 1850 + i * 90);
+      if (st.feedbackCode === 'rep_counted') sawRepCounted = true;
+    }
+    expect(st.phase).toBe('up');
+    expect(st.reps).toBe(1);
+    expect(sawRepCounted).toBe(true);
+  });
+
+  it('counts squats only when upright full body squats deep and stands back up', () => {
+    let st = createInitialPoseState();
+    const stand = blankLandmarks(0.95);
+    stand[12] = { x: 0.5, y: 0.20, visibility: 0.95 };
+    stand[14] = { x: 0.5, y: 0.34, visibility: 0.95 };
+    stand[16] = { x: 0.5, y: 0.46, visibility: 0.95 };
+    stand[24] = { x: 0.5, y: 0.50, visibility: 0.95 };
+    stand[26] = { x: 0.5, y: 0.70, visibility: 0.95 };
+    stand[28] = { x: 0.5, y: 0.90, visibility: 0.95 };
+
+    for (let t = 0; t <= 800; t += 200) {
+      st = stepPoseTracker(st, 'squats', stand, t);
+    }
+    expect(st.phase).toBe('up');
+
+    const squatDown = blankLandmarks(0.95);
+    squatDown[12] = { x: 0.5, y: 0.36, visibility: 0.95 };
+    squatDown[14] = { x: 0.5, y: 0.48, visibility: 0.95 };
+    squatDown[16] = { x: 0.5, y: 0.56, visibility: 0.95 };
+    squatDown[24] = { x: 0.55, y: 0.68, visibility: 0.95 };
+    squatDown[26] = { x: 0.38, y: 0.70, visibility: 0.95 }; // knee bent ~85 deg
+    squatDown[28] = { x: 0.5, y: 0.90, visibility: 0.95 };
+
+    for (let i = 0; i < 6; i++) {
+      st = stepPoseTracker(st, 'squats', squatDown, 1000 + i * 90);
+    }
+    expect(st.phase).toBe('down');
+
+    for (let i = 0; i < 6; i++) {
+      st = stepPoseTracker(st, 'squats', stand, 1650 + i * 90);
+    }
+    expect(st.reps).toBe(1);
+  });
+
+  it('accumulates plank seconds strictly while horizontal and stationary', () => {
+    let st = createInitialPoseState();
+    const plank = makeHorizontalPushupFrame(0.42, { x: -0.005, y: 0.15 });
+    for (let t = 0; t <= 1000; t += 200) {
+      st = stepPoseTracker(st, 'plank_seconds', plank, t);
+    }
+    expect(st.phase).toBe('up');
+    expect(st.viewMode).toBe('side');
+    st = stepPoseTracker(st, 'plank_seconds', plank, 4100);
+    expect(st.reps).toBe(3);
+  });
+
+  it('counts clean front-facing pushups when ankles and knees are occluded behind torso', () => {
+    const makeFrontFrame = (
+      shoulderY: number,
+      noseY: number,
+      elbowY: number,
+      wristSpread = 0.28,
+      wristShiftX = 0
+    ): Landmark2D[] => {
+      const lm = blankLandmarks(0.05); // ankles & knees occluded!
+      lm[0] = { x: 0.5, y: noseY, visibility: 0.96 };
+      // Both shoulders visible, level, wide enough
+      lm[11] = { x: 0.36, y: shoulderY, visibility: 0.95 };
+      lm[12] = { x: 0.64, y: shoulderY, visibility: 0.95 };
+      // Elbows flare outward at bottom of pushup
+      lm[13] = { x: 0.31, y: elbowY, visibility: 0.92 };
+      lm[14] = { x: 0.69, y: elbowY, visibility: 0.92 };
+      // Both wrists planted on floor below shoulders
+      lm[15] = { x: 0.5 - wristSpread / 2 + wristShiftX, y: 0.78, visibility: 0.94 };
+      lm[16] = { x: 0.5 + wristSpread / 2 + wristShiftX, y: 0.78, visibility: 0.94 };
+      // Hips close to shoulder height (foreshortened front-facing plank)
+      lm[23] = { x: 0.41, y: shoulderY + 0.08, visibility: 0.85 };
+      lm[24] = { x: 0.59, y: shoulderY + 0.08, visibility: 0.85 };
+      return lm;
+    };
+
+    let st = createInitialPoseState();
+    const up = makeFrontFrame(0.46, 0.38, 0.62);
+    for (let t = 0; t <= 600; t += 150) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.phase).toBe('up');
+    expect(st.viewMode).toBe('front');
+
+    // Lower chest & head toward floor while wrists stay planted
+    const down = makeFrontFrame(0.66, 0.58, 0.63);
+    for (let i = 0; i < 4; i++) {
+      st = stepPoseTracker(st, 'pushups', down, 800 + i * 80);
+    }
+    expect(st.phase).toBe('down');
+    expect(st.reps).toBe(0);
+
+    // Push back up to lock out (>= 550ms total rep)
+    for (let i = 0; i < 4; i++) {
+      st = stepPoseTracker(st, 'pushups', up, 1450 + i * 80);
+    }
+    expect(st.phase).toBe('up');
+    expect(st.reps).toBe(1);
+    expect(st.viewMode).toBe('front');
+  });
+
+  it('rejects front-facing sitting upright in a chair when hips are far below shoulders', () => {
+    const lm = blankLandmarks(0.05);
+    lm[0] = { x: 0.5, y: 0.16, visibility: 0.95 };
+    lm[11] = { x: 0.36, y: 0.28, visibility: 0.95 };
+    lm[12] = { x: 0.64, y: 0.28, visibility: 0.95 };
+    lm[13] = { x: 0.32, y: 0.44, visibility: 0.95 };
+    lm[14] = { x: 0.68, y: 0.44, visibility: 0.95 };
+    lm[15] = { x: 0.33, y: 0.56, visibility: 0.95 };
+    lm[16] = { x: 0.67, y: 0.56, visibility: 0.95 };
+    // Hips straight down -> vertical seated torso
+    lm[23] = { x: 0.40, y: 0.62, visibility: 0.95 };
+    lm[24] = { x: 0.60, y: 0.62, visibility: 0.95 };
+
+    let st = createInitialPoseState();
+    for (let t = 0; t <= 1200; t += 150) {
+      st = stepPoseTracker(st, 'pushups', lm, t);
+    }
+    expect(st.reps).toBe(0);
+    expect(st.phase).toBe('disarmed');
+    expect(st.feedbackCode).toBe('get_horizontal');
+  });
+
+  it('disarms front-facing pushups immediately if wrists drift across frame (phone shake)', () => {
+    const makeFront = (shiftX: number, shoulderY: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05);
+      lm[0] = { x: 0.5, y: shoulderY - 0.08, visibility: 0.95 };
+      lm[11] = { x: 0.36, y: shoulderY, visibility: 0.95 };
+      lm[12] = { x: 0.64, y: shoulderY, visibility: 0.95 };
+      lm[13] = { x: 0.32, y: 0.62, visibility: 0.95 };
+      lm[14] = { x: 0.68, y: 0.62, visibility: 0.95 };
+      lm[15] = { x: 0.34 + shiftX, y: 0.78, visibility: 0.95 };
+      lm[16] = { x: 0.66 + shiftX, y: 0.78, visibility: 0.95 };
+      return lm;
+    };
+
+    let st = createInitialPoseState();
+    for (let t = 0; t <= 600; t += 150) {
+      st = stepPoseTracker(st, 'pushups', makeFront(0, 0.46), t);
+    }
+    expect(st.phase).toBe('up');
+
+    // Shake phone so planted wrists jump sideways by 0.22 -> disarms on impact
+    const shaken = makeFront(0.22, 0.64);
+    st = stepPoseTracker(st, 'pushups', shaken, 800);
+    expect(st.phase).toBe('disarmed');
+    expect(st.feedbackCode).toBe('camera_moving');
+    expect(st.reps).toBe(0);
+  });
+
+  it('accumulates front-facing plank seconds when ankles are occluded behind torso', () => {
+    const lm = blankLandmarks(0.05);
+    lm[0] = { x: 0.5, y: 0.38, visibility: 0.95 };
+    lm[11] = { x: 0.36, y: 0.46, visibility: 0.95 };
+    lm[12] = { x: 0.64, y: 0.46, visibility: 0.95 };
+    lm[13] = { x: 0.33, y: 0.62, visibility: 0.95 };
+    lm[14] = { x: 0.67, y: 0.62, visibility: 0.95 };
+    lm[15] = { x: 0.34, y: 0.78, visibility: 0.95 };
+    lm[16] = { x: 0.66, y: 0.78, visibility: 0.95 };
+
+    let st = createInitialPoseState();
+    for (let t = 0; t <= 750; t += 150) {
+      st = stepPoseTracker(st, 'plank_seconds', lm, t);
+    }
+    expect(st.phase).toBe('up');
+    expect(st.viewMode).toBe('front');
+    st = stepPoseTracker(st, 'plank_seconds', lm, 3750);
+    expect(st.reps).toBe(3);
+  });
+});

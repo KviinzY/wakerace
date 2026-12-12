@@ -1,0 +1,317 @@
+import React, { useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  AlarmClock,
+  ChevronRight,
+  Flame,
+  Minus,
+  Plus,
+  ShieldAlert,
+  Sparkles,
+  Trophy,
+  Users,
+  Zap,
+} from 'lucide-react-native';
+import { COLORS, UI } from '../theme';
+import { useI18n } from '../i18n';
+import { ActivePunishment, RoomSummary, UserProfile } from '../lib/types';
+import { AnimatedNumberPop, FadeSlideView, SpringButton } from '../components/Motion';
+
+interface Props {
+  user: UserProfile;
+  rooms: RoomSummary[];
+  activePunishments: ActivePunishment[];
+  simulating: boolean;
+  onSimulateRace: (botCount: number) => void;
+  onOpenRooms: () => void;
+  onOpenRoom: (roomId: string) => void;
+  onOpenPunishments: () => void;
+}
+
+export function HomeScreen({
+  user,
+  rooms,
+  activePunishments,
+  simulating,
+  onSimulateRace,
+  onOpenRooms,
+  onOpenRoom,
+  onOpenPunishments,
+}: Props) {
+  const { t } = useI18n();
+  const [lobbyPlayers, setLobbyPlayers] = useState(4);
+
+  const isTwoLosers = lobbyPlayers >= 5;
+  const completedMod = (user.completed_challenges ?? 0) % 10;
+
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      {/* Clean Aligned Header */}
+      <FadeSlideView style={styles.header}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.sub}>{t.home.greeting}</Text>
+          <Text style={styles.name}>{user.display_name}</Text>
+        </View>
+        <View style={styles.eloPill}>
+          <Zap size={14} color={COLORS.mint} />
+          <Text style={styles.eloText}>{user.elo} ELO</Text>
+        </View>
+      </FadeSlideView>
+
+      {activePunishments.length > 0 && (
+        <FadeSlideView delay={40}>
+          <SpringButton style={styles.penaltyBanner} onPress={onOpenPunishments}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <ShieldAlert size={22} color={COLORS.crimson} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.penaltyTitle}>
+                  {t.home.activePenaltyTitle} ({activePunishments.length})
+                </Text>
+                <Text style={styles.penaltySub}>{t.home.activePenaltySub}</Text>
+              </View>
+            </View>
+            <View style={styles.redeemPill}>
+              <Text style={styles.redeemPillText}>{t.home.redeemNow}</Text>
+            </View>
+          </SpringButton>
+        </FadeSlideView>
+      )}
+
+      {/* Aligned 3-Card Stats Strip */}
+      <FadeSlideView delay={60} style={styles.statsGrid}>
+        <View style={[UI.card, styles.statBox]}>
+          <Flame size={18} color={COLORS.amber} />
+          <Text style={styles.statNum}>{user.streak}</Text>
+          <Text style={styles.statLbl}>{t.home.statsStreak}</Text>
+        </View>
+        <View style={[UI.card, styles.statBox]}>
+          <Trophy size={18} color={COLORS.mint} />
+          <Text style={styles.statNum}>{user.wins}</Text>
+          <Text style={styles.statLbl}>{t.home.statsWins}</Text>
+        </View>
+        <View style={[UI.card, styles.statBox]}>
+          <Sparkles size={18} color={COLORS.violet} />
+          <Text style={styles.statNum}>{user.vacation_passes}</Text>
+          <Text style={styles.statLbl}>{t.home.statsJoker}</Text>
+          <Text style={styles.jokerSub}>
+            {completedMod}/10 {t.home.jokerProgress}
+          </Text>
+        </View>
+      </FadeSlideView>
+
+      {/* Clean Custom Lobby Card: Only - / + Stepper & Clear Loser Rule Pill */}
+      <FadeSlideView delay={110} style={UI.cardElevated}>
+        <View style={styles.cardHeaderRow}>
+          <View style={styles.iconCircle}>
+            <AlarmClock size={18} color={COLORS.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.cardTitle}>{t.home.quickSimTitle}</Text>
+            <Text style={styles.cardSub}>{t.home.quickSimDesc}</Text>
+          </View>
+        </View>
+
+        <View style={styles.stepperRow}>
+          <Text style={styles.stepperLabel}>{t.home.lobbySizeLabel}</Text>
+          <View style={styles.stepperControls}>
+            <SpringButton
+              style={styles.stepBtn}
+              accessibilityLabel="Decrease lobby size"
+              onPress={() => setLobbyPlayers((p) => Math.max(2, p - 1))}
+            >
+              <Minus size={16} color={COLORS.text} />
+            </SpringButton>
+            <AnimatedNumberPop value={lobbyPlayers} style={styles.stepVal} />
+            <SpringButton
+              style={styles.stepBtn}
+              accessibilityLabel="Increase lobby size"
+              onPress={() => setLobbyPlayers((p) => Math.min(20, p + 1))}
+            >
+              <Plus size={16} color={COLORS.text} />
+            </SpringButton>
+          </View>
+        </View>
+
+        <View
+          style={[
+            styles.ruleBadge,
+            isTwoLosers
+              ? { backgroundColor: COLORS.amberSoft, borderColor: 'rgba(255, 181, 71, 0.42)' }
+              : { backgroundColor: COLORS.mintSoft, borderColor: 'rgba(46, 229, 181, 0.38)' },
+          ]}
+        >
+          <Users size={14} color={isTwoLosers ? COLORS.amber : COLORS.mint} />
+          <Text
+            style={{
+              color: isTwoLosers ? COLORS.amber : COLORS.mint,
+              fontSize: 13,
+              fontWeight: '800',
+            }}
+          >
+            {isTwoLosers ? t.home.ruleBottomTwo : t.home.ruleBottomOne}
+          </Text>
+        </View>
+
+        <SpringButton
+          style={[UI.primaryBtn, { marginTop: 14 }]}
+          disabled={simulating}
+          onPress={() => onSimulateRace(Math.max(1, lobbyPlayers - 1))}
+        >
+          <Zap size={16} color="#FFFFFF" />
+          <Text style={UI.primaryBtnText}>
+            {simulating
+              ? t.home.creatingDemo
+              : `${t.home.launchLobbyRace} (${lobbyPlayers} ${t.rooms.members})`}
+          </Text>
+        </SpringButton>
+      </FadeSlideView>
+
+      <FadeSlideView delay={160} style={{ gap: 10 }}>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>{t.home.yourRooms}</Text>
+          <SpringButton onPress={onOpenRooms}>
+            <Text style={{ color: COLORS.mint, fontWeight: '800', fontSize: 13 }}>
+              {t.home.openRooms}
+            </Text>
+          </SpringButton>
+        </View>
+
+        {rooms.length === 0 ? (
+          <View style={UI.card}>
+            <Text style={{ color: COLORS.textMuted, fontSize: 13, lineHeight: 19 }}>
+              {t.home.noRooms}
+            </Text>
+          </View>
+        ) : (
+          rooms.map((r) => (
+            <SpringButton key={r.id} style={UI.card} onPress={() => onOpenRoom(r.id)}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <View>
+                  <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '800' }}>
+                    {r.name}
+                  </Text>
+                  <Text style={{ color: COLORS.textMuted, fontSize: 12, marginTop: 3 }}>
+                    {t.rooms.inviteCode}: {r.invite_code} · {r.member_count}/{r.max_members}{' '}
+                    {t.rooms.members} · {r.alarm_count} {t.rooms.tabAlarms}
+                  </Text>
+                </View>
+                <ChevronRight size={18} color={COLORS.mint} />
+              </View>
+            </SpringButton>
+          ))
+        )}
+      </FadeSlideView>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { padding: 18, gap: 16, paddingBottom: 42 },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+    paddingTop: 4,
+  },
+  sub: { color: COLORS.textMuted, fontSize: 13, fontWeight: '600' },
+  name: { color: COLORS.text, fontSize: 28, fontWeight: '900', letterSpacing: -0.5 },
+  eloPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.mintSoft,
+    borderColor: 'rgba(46, 229, 181, 0.35)',
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  eloText: { color: COLORS.mint, fontWeight: '800', fontSize: 13 },
+  penaltyBanner: {
+    backgroundColor: COLORS.crimsonSoft,
+    borderColor: 'rgba(255, 59, 107, 0.5)',
+    borderWidth: 1,
+    borderRadius: 20,
+    padding: 16,
+    gap: 12,
+  },
+  penaltyTitle: { color: COLORS.crimson, fontWeight: '900', fontSize: 15 },
+  penaltySub: { color: COLORS.text, fontSize: 12, marginTop: 2 },
+  redeemPill: {
+    backgroundColor: COLORS.crimson,
+    borderRadius: 12,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  redeemPillText: { color: '#FFFFFF', fontWeight: '800', fontSize: 13 },
+  statsGrid: { flexDirection: 'row', gap: 10 },
+  statBox: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 14 },
+  statNum: { color: COLORS.text, fontSize: 22, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  statLbl: { color: COLORS.textMuted, fontSize: 12, fontWeight: '700' },
+  jokerSub: { color: COLORS.textDim, fontSize: 10, fontWeight: '700', textAlign: 'center' },
+  cardHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  iconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardTitle: { color: COLORS.text, fontSize: 17, fontWeight: '800' },
+  cardSub: { color: COLORS.textMuted, fontSize: 12, marginTop: 2 },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 18,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 16,
+    backgroundColor: 'rgba(7, 9, 17, 0.55)',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  stepperLabel: { color: COLORS.text, fontSize: 14, fontWeight: '700' },
+  stepperControls: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  stepBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepVal: {
+    color: COLORS.text,
+    fontSize: 22,
+    fontWeight: '900',
+    minWidth: 32,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
+  ruleBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 13,
+    borderWidth: 1,
+  },
+  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  sectionTitle: { color: COLORS.text, fontSize: 17, fontWeight: '800' },
+});

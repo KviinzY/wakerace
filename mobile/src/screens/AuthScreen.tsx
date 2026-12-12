@@ -1,0 +1,185 @@
+import React, { useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AlarmClock, Flame, Globe } from 'lucide-react-native';
+import { COLORS, UI } from '../theme';
+import { useI18n } from '../i18n';
+import { ApiClient } from '../lib/api';
+import { UserProfile } from '../lib/types';
+import { FadeSlideView, SlidingTabBar, SpringButton } from '../components/Motion';
+
+interface Props {
+  api: ApiClient;
+  serverUrl: string;
+  onChangeServerUrl: (url: string) => void;
+  onAuthenticated: (token: string, user: UserProfile) => void;
+}
+
+export function AuthScreen({ api, serverUrl, onChangeServerUrl, onAuthenticated }: Props) {
+  const { t, lang, setLang } = useI18n();
+  const [tab, setTab] = useState<'guest' | 'login' | 'register'>('guest');
+  const [displayName, setDisplayName] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [urlInput, setUrlInput] = useState(serverUrl);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const submit = async () => {
+    setErr(null);
+    setLoading(true);
+    try {
+      api.baseUrl = urlInput.trim() || 'http://127.0.0.1:8080';
+      onChangeServerUrl(api.baseUrl);
+      if (tab === 'guest') {
+        const res = await api.guestLogin(displayName.trim() || 'MorningRacer');
+        onAuthenticated(res.token, res.user);
+      } else if (tab === 'login') {
+        const res = await api.login(username, password);
+        onAuthenticated(res.token, res.user);
+      } else {
+        const res = await api.register(username, displayName || username, password);
+        onAuthenticated(res.token, res.user);
+      }
+    } catch (e: any) {
+      setErr(e?.message || 'Connection failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      <FadeSlideView style={styles.topRow}>
+        <View style={styles.brandBadge}>
+          <AlarmClock size={15} color="#FFFFFF" />
+          <Text style={styles.brandText}>{t.app.name}</Text>
+        </View>
+        <SpringButton style={UI.pill} onPress={() => setLang(lang === 'en' ? 'sr' : 'en')}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Globe size={13} color={COLORS.mint} />
+            <Text style={{ color: COLORS.text, fontSize: 12, fontWeight: '700' }}>
+              {lang === 'en' ? 'EN / SR' : 'SR / EN'}
+            </Text>
+          </View>
+        </SpringButton>
+      </FadeSlideView>
+
+      <FadeSlideView delay={60} style={styles.hero}>
+        <Text style={styles.heroTitle}>{t.app.tagline}</Text>
+        <Text style={styles.heroSub}>{t.auth.subtitle}</Text>
+      </FadeSlideView>
+
+      <FadeSlideView delay={120} style={UI.cardElevated}>
+        <SlidingTabBar
+          variant="segment"
+          activeKey={tab}
+          onSelect={setTab}
+          items={[
+            { key: 'guest', label: t.auth.quickTab },
+            { key: 'login', label: t.auth.signInTab },
+            { key: 'register', label: t.auth.registerTab },
+          ]}
+        />
+
+        <View style={{ gap: 12, marginTop: 16 }}>
+          {tab !== 'login' && (
+            <View>
+              <Text style={styles.label}>{t.auth.displayName}</Text>
+              <TextInput
+                style={UI.input}
+                value={displayName}
+                onChangeText={setDisplayName}
+                placeholder="e.g. Marko"
+                placeholderTextColor={COLORS.textDim}
+              />
+            </View>
+          )}
+
+          {tab !== 'guest' && (
+            <>
+              <View>
+                <Text style={styles.label}>{t.auth.username}</Text>
+                <TextInput
+                  style={UI.input}
+                  value={username}
+                  onChangeText={setUsername}
+                  autoCapitalize="none"
+                  placeholder="username"
+                  placeholderTextColor={COLORS.textDim}
+                />
+              </View>
+              <View>
+                <Text style={styles.label}>{t.auth.password}</Text>
+                <TextInput
+                  style={UI.input}
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry
+                  placeholder="••••••"
+                  placeholderTextColor={COLORS.textDim}
+                />
+              </View>
+            </>
+          )}
+
+          <View>
+            <Text style={styles.label}>{t.auth.serverUrl}</Text>
+            <TextInput
+              style={UI.input}
+              value={urlInput}
+              onChangeText={setUrlInput}
+              autoCapitalize="none"
+              placeholder="http://127.0.0.1:8080"
+              placeholderTextColor={COLORS.textDim}
+            />
+          </View>
+
+          {err && <Text style={styles.errText}>{err}</Text>}
+
+          <SpringButton style={UI.primaryBtn} onPress={submit} disabled={loading}>
+            {loading ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <>
+                <Flame size={17} color="#FFFFFF" />
+                <Text style={UI.primaryBtnText}>
+                  {tab === 'guest'
+                    ? t.auth.quickJoinBtn
+                    : tab === 'login'
+                      ? t.auth.signInBtn
+                      : t.auth.registerBtn}
+                </Text>
+              </>
+            )}
+          </SpringButton>
+        </View>
+      </FadeSlideView>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flexGrow: 1, padding: 20, justifyContent: 'center', gap: 22 },
+  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  brandBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  brandText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },
+  hero: { gap: 8 },
+  heroTitle: {
+    color: COLORS.text,
+    fontSize: 32,
+    fontWeight: '900',
+    lineHeight: 38,
+    letterSpacing: -0.5,
+  },
+  heroSub: { color: COLORS.textMuted, fontSize: 14, lineHeight: 20 },
+  label: { color: COLORS.textMuted, fontSize: 12, fontWeight: '700', marginBottom: 6 },
+  errText: { color: COLORS.crimson, fontSize: 13, textAlign: 'center' },
+});

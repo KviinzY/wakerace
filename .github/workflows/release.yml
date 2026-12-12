@@ -1,0 +1,123 @@
+name: Release Android APK, Web & Rust Server
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager | head -n 1)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+          fi
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+      - name: Prebuild Android native project (with Kotlin App Blocker)
+        working-directory: mobile
+        env:
+          EXPO_PUBLIC_API_URL: ${{ vars.WAKERACE_SERVER_URL }}
+        run: npx expo prebuild --platform android --non-interactive
+      - name: Build Android Release APK
+        working-directory: mobile/android
+        env:
+          EXPO_PUBLIC_API_URL: ${{ vars.WAKERACE_SERVER_URL }}
+        run: ./gradlew assembleRelease
+      - name: Prepare Android APK asset
+        run: cp mobile/android/app/build/outputs/apk/release/app-release.apk WakeRace-Android.apk
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WakeRace-android-apk
+          path: WakeRace-Android.apk
+
+  web-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+      - name: Export Web bundle
+        working-directory: mobile
+        env:
+          EXPO_PUBLIC_API_URL: ${{ vars.WAKERACE_SERVER_URL }}
+        run: npm run build:web
+      - name: Package WakeRace-Web.zip
+        working-directory: mobile/dist
+        run: zip -qry ../../WakeRace-Web.zip .
+      - name: Upload Web bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WakeRace-web
+          path: WakeRace-Web.zip
+
+  rust-server-binaries:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            bin: target/release/wakerace-server
+            out: wakerace-server-linux-x86_64
+          - os: windows-latest
+            bin: target/release/wakerace-server.exe
+            out: wakerace-server-windows-x86_64.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build Rust server release binary
+        run: cargo build --release -p wakerace-server
+      - name: Copy release binary
+        shell: bash
+        run: cp "${{ matrix.bin }}" "${{ matrix.out }}"
+      - name: Upload server binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.out }}
+          path: ${{ matrix.out }}
+
+  publish-github-release:
+    needs: [android-apk, web-bundle, rust-server-binaries]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && (needs.android-apk.result == 'success' || needs.web-bundle.result == 'success' || needs.rust-server-binaries.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: List assets
+        run: ls -lh release-assets
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true
