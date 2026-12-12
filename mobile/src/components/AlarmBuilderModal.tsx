@@ -1,5 +1,16 @@
 import React, { useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import {
+  Modal,
+  Platform,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, Plus, Trash2, Volume2, X } from 'lucide-react-native';
 import { COLORS, UI } from '../theme';
 import { useI18n } from '../i18n';
@@ -25,6 +36,23 @@ interface Props {
   onClose: () => void;
   onSaved: () => void;
 }
+
+type RedemptionPresetKey =
+  | 'pushups'
+  | 'squats'
+  | 'plank_seconds'
+  | 'jumping_jacks'
+  | 'step_walk'
+  | 'math_sprint';
+
+const REDEMPTION_OPTIONS: { key: RedemptionPresetKey; defaultTarget: string; en: string; sr: string }[] = [
+  { key: 'pushups', defaultTarget: '50', en: 'Push-ups', sr: 'Sklekovi' },
+  { key: 'squats', defaultTarget: '60', en: 'Squats', sr: 'Čučnjevi' },
+  { key: 'plank_seconds', defaultTarget: '90', en: 'Plank (s)', sr: 'Plank (s)' },
+  { key: 'jumping_jacks', defaultTarget: '80', en: 'Jumping Jacks', sr: 'Jumping Jacks' },
+  { key: 'step_walk', defaultTarget: '250', en: 'Steps Walk', sr: 'Koraci' },
+  { key: 'math_sprint', defaultTarget: '10', en: 'Hard Math', sr: 'Teška Matematika' },
+];
 
 const MISSION_TEMPLATES: { key: string; make: () => MissionConfig }[] = [
   { key: 'pose_pushups', make: () => ({ type: 'pose_exercise', exercise: 'pushups', target: 10 }) },
@@ -105,6 +133,7 @@ const MISSION_TEMPLATES: { key: string; make: () => MissionConfig }[] = [
 ];
 
 export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Props) {
+  const insets = useSafeAreaInsets();
   const { t, lang } = useI18n();
   const [title, setTitle] = useState('07:00 Morning Alarm');
   const [hourStr, setHourStr] = useState('07');
@@ -126,14 +155,25 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
     'smart_group_size' | 'fixed_bottom_n' | 'dnf_only' | 'trailing_winner'
   >('smart_group_size');
 
+  // Punishments state
+  const [phoneLockdown, setPhoneLockdown] = useState(false);
+  const [lockdownMins, setLockdownMins] = useState<30 | 60 | 120 | 240>(60);
   const [selectedApps, setSelectedApps] = useState<string[]>([
+    'com.whatsapp',
     'com.instagram.android',
     'com.zhiliaoapp.musically',
   ]);
   const [blockDuration, setBlockDuration] = useState<
     'hours' | 'until_end_of_day' | 'until_redemption'
   >('until_redemption');
+  const [redemptionType, setRedemptionType] = useState<RedemptionPresetKey>('pushups');
   const [redemptionTarget, setRedemptionTarget] = useState('50');
+
+  const [wakeUpTax, setWakeUpTax] = useState('');
+  const [coldShower, setColdShower] = useState(false);
+  const [earlyAlarm, setEarlyAlarm] = useState(false);
+  const [earlyAlarmMins, setEarlyAlarmMins] = useState<15 | 30 | 60>(30);
+  const [publicRoast, setPublicRoast] = useState(false);
   const [shameBadge, setShameBadge] = useState(false);
   const [mandatorySelfie, setMandatorySelfie] = useState(false);
   const [sabotage, setSabotage] = useState(false);
@@ -149,6 +189,17 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
   const addMission = (cfg: MissionConfig) => {
     setMissions((prev) => [...prev, { id: newUuid(), config: cfg }]);
     setShowMissionPicker(false);
+  };
+
+  const buildRedemptionMission = (): MissionConfig => {
+    const count = Math.max(1, parseInt(redemptionTarget, 10) || 50);
+    if (redemptionType === 'step_walk') {
+      return { type: 'step_walk', target_steps: count };
+    }
+    if (redemptionType === 'math_sprint') {
+      return { type: 'math_sprint', count, difficulty: 'hard' };
+    }
+    return { type: 'pose_exercise', exercise: redemptionType, target: count };
   };
 
   const handleSave = async () => {
@@ -167,7 +218,18 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
               ? { type: 'dnf_only' }
               : { type: 'trailing_winner', grace_seconds: 60 };
 
+      const redemptionMission = buildRedemptionMission();
       const punishments: PunishmentConfig[] = [];
+
+      if (phoneLockdown) {
+        punishments.push({
+          type: 'phone_lockdown',
+          duration_minutes: lockdownMins,
+          allow_emergency_calls: true,
+          redemption: redemptionMission,
+        });
+      }
+
       if (selectedApps.length > 0) {
         const duration_mode: BlockDurationMode =
           blockDuration === 'hours'
@@ -185,11 +247,25 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
             category: a.category,
           })),
           duration_mode,
-          redemption: {
-            type: 'pose_exercise',
-            exercise: 'pushups',
-            target: Math.max(1, parseInt(redemptionTarget, 10) || 50),
-          },
+          redemption: redemptionMission,
+        });
+      }
+      if (wakeUpTax.trim()) {
+        punishments.push({ type: 'wake_up_tax', amount_label: wakeUpTax.trim() });
+      }
+      if (coldShower) {
+        punishments.push({ type: 'cold_shower_proof' });
+      }
+      if (earlyAlarm) {
+        punishments.push({ type: 'extra_alarm_penalty', minutes_earlier: earlyAlarmMins });
+      }
+      if (publicRoast) {
+        punishments.push({
+          type: 'public_roast_message',
+          message:
+            lang === 'sr'
+              ? 'Uspavao se jutros i izgubio WakeRace trku!'
+              : 'Slept in this morning and lost the WakeRace!',
         });
       }
       if (shameBadge) {
@@ -228,9 +304,23 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
     }
   };
 
+  const modalSafeStyle: any =
+    Platform.OS === 'web'
+      ? {
+          paddingTop: 'max(env(safe-area-inset-top, 0px), 14px)',
+          paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 10px)',
+        }
+      : {
+          paddingTop: Math.max(
+            insets.top,
+            Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) : 14
+          ),
+          paddingBottom: Math.max(insets.bottom, 10),
+        };
+
   return (
     <Modal visible={visible} animationType="slide" transparent={false}>
-      <View style={styles.screen}>
+      <View style={[styles.screen, modalSafeStyle]}>
         <View style={styles.header}>
           <Text style={styles.headerTitle}>{t.builder.title}</Text>
           <SpringButton style={UI.pill} onPress={onClose}>
@@ -370,6 +460,34 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
           </View>
 
           <Text style={styles.sectionTitle}>{t.builder.punishmentsTitle}</Text>
+
+          {/* Full Phone Lockdown Option */}
+          <View style={styles.toggleRow}>
+            <Text style={[styles.toggleText, { color: COLORS.crimson, fontWeight: '800' }]}>
+              📵 {t.builder.phoneLockdownToggle}
+            </Text>
+            <Switch value={phoneLockdown} onValueChange={setPhoneLockdown} />
+          </View>
+
+          {phoneLockdown && (
+            <>
+              <Text style={styles.label}>{t.builder.phoneLockdownDur}</Text>
+              <View style={styles.chipWrap}>
+                {([30, 60, 120, 240] as const).map((m) => (
+                  <SpringButton
+                    key={m}
+                    style={[styles.chip, lockdownMins === m && styles.chipDanger]}
+                    onPress={() => setLockdownMins(m)}
+                  >
+                    <Text style={[styles.chipText, lockdownMins === m && { color: COLORS.crimson }]}>
+                      {m < 60 ? `${m}m` : `${m / 60}h`}
+                    </Text>
+                  </SpringButton>
+                ))}
+              </View>
+            </>
+          )}
+
           <Text style={styles.label}>{t.builder.blockAppsLabel}</Text>
           <View style={styles.chipWrap}>
             {PRESET_BLOCKED_APPS.map((app) => {
@@ -409,7 +527,28 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
             ))}
           </View>
 
-          <Text style={styles.label}>{t.builder.redemptionLabel} (Push-ups)</Text>
+          {/* Customizable Redemption Task Picker */}
+          <Text style={styles.label}>{t.builder.redemptionTypeLabel}</Text>
+          <View style={styles.chipWrap}>
+            {REDEMPTION_OPTIONS.map((opt) => (
+              <SpringButton
+                key={opt.key}
+                style={[styles.chip, redemptionType === opt.key && styles.chipActive]}
+                onPress={() => {
+                  setRedemptionType(opt.key);
+                  setRedemptionTarget(opt.defaultTarget);
+                }}
+              >
+                <Text
+                  style={[styles.chipText, redemptionType === opt.key && { color: '#FFFFFF' }]}
+                >
+                  {lang === 'sr' ? opt.sr : opt.en}
+                </Text>
+              </SpringButton>
+            ))}
+          </View>
+
+          <Text style={styles.label}>{t.builder.redemptionLabel}</Text>
           <TextInput
             style={UI.input}
             value={redemptionTarget}
@@ -417,6 +556,46 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
             keyboardType="numeric"
           />
 
+          <Text style={styles.label}>{t.builder.wakeUpTaxLabel}</Text>
+          <TextInput
+            style={UI.input}
+            value={wakeUpTax}
+            onChangeText={setWakeUpTax}
+            placeholder={lang === 'sr' ? 'npr. 500 RSD / Kafa i burek pobedniku' : 'e.g. $5 / Buy coffee for the winner'}
+            placeholderTextColor={COLORS.textDim}
+          />
+
+          <View style={styles.toggleRow}>
+            <Text style={styles.toggleText}>🥶 {t.builder.coldShowerToggle}</Text>
+            <Switch value={coldShower} onValueChange={setColdShower} />
+          </View>
+          <View style={styles.toggleRow}>
+            <Text style={styles.toggleText}>⏰ {t.builder.earlyAlarmToggle}</Text>
+            <Switch value={earlyAlarm} onValueChange={setEarlyAlarm} />
+          </View>
+
+          {earlyAlarm && (
+            <View style={styles.chipWrap}>
+              {([15, 30, 60] as const).map((m) => (
+                <SpringButton
+                  key={m}
+                  style={[styles.chip, earlyAlarmMins === m && styles.chipDanger]}
+                  onPress={() => setEarlyAlarmMins(m)}
+                >
+                  <Text
+                    style={[styles.chipText, earlyAlarmMins === m && { color: COLORS.crimson }]}
+                  >
+                    -{m}m
+                  </Text>
+                </SpringButton>
+              ))}
+            </View>
+          )}
+
+          <View style={styles.toggleRow}>
+            <Text style={styles.toggleText}>📢 {t.builder.publicRoastToggle}</Text>
+            <Switch value={publicRoast} onValueChange={setPublicRoast} />
+          </View>
           <View style={styles.toggleRow}>
             <Text style={styles.toggleText}>{t.builder.shameBadgeToggle}</Text>
             <Switch value={shameBadge} onValueChange={setShameBadge} />

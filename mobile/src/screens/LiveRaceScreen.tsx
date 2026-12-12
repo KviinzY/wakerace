@@ -22,6 +22,7 @@ import {
   Zap,
 } from 'lucide-react-native';
 import { COLORS, UI } from '../theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
 import { ApiClient } from '../lib/api';
 import { triggerHaptic } from '../lib/nativeBlocker';
@@ -63,6 +64,7 @@ export function LiveRaceScreen({
   onFinishExit,
   onGoToPenalties,
 }: Props) {
+  const insets = useSafeAreaInsets();
   const { t } = useI18n();
   const [stepIdx, setStepIdx] = useState(0);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -332,6 +334,8 @@ export function LiveRaceScreen({
             style={[
               styles.drawerPanel,
               {
+                paddingTop: Math.max(16, insets.top + 8),
+                paddingBottom: Math.max(16, insets.bottom + 8),
                 transform: [{ translateX: drawerSlide }],
               },
             ]}

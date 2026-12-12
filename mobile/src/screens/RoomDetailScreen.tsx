@@ -124,7 +124,7 @@ export function RoomDetailScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <View style={styles.topBar}>
+      <View style={[styles.topBar, { paddingTop: 6 }]}>
         <SpringButton style={UI.pill} onPress={onBack}>
           <ArrowLeft size={16} color={COLORS.text} />
         </SpringButton>

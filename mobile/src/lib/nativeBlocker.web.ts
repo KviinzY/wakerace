@@ -16,12 +16,16 @@ export interface NativePermissionsStatus {
 }
 
 export const PRESET_BLOCKED_APPS: NativeAppInfo[] = [
+  { displayName: 'WhatsApp', packageId: 'com.whatsapp', category: 'Messaging' },
   { displayName: 'Instagram', packageId: 'com.instagram.android', category: 'Social' },
   { displayName: 'TikTok', packageId: 'com.zhiliaoapp.musically', category: 'Social' },
   { displayName: 'YouTube', packageId: 'com.google.android.youtube', category: 'Video' },
+  { displayName: 'Viber', packageId: 'com.viber.voip', category: 'Messaging' },
   { displayName: 'Snapchat', packageId: 'com.snapchat.android', category: 'Social' },
-  { displayName: 'X (Twitter)', packageId: 'com.twitter.android', category: 'Social' },
-  { displayName: 'Reddit', packageId: 'com.reddit.frontpage', category: 'Social' },
+  { displayName: 'Discord', packageId: 'com.discord', category: 'Messaging' },
+  { displayName: 'Spotify', packageId: 'com.spotify.music', category: 'Music' },
+  { displayName: 'Netflix', packageId: 'com.netflix.mediaclient', category: 'Video' },
+  { displayName: 'Brawl Stars', packageId: 'com.supercell.brawlstars', category: 'Games' },
 ];
 
 export async function scheduleAlarm(

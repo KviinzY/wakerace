@@ -83,11 +83,21 @@ export type BlockDurationMode =
 
 export type PunishmentConfig =
   | {
+      type: 'phone_lockdown';
+      duration_minutes: number;
+      allow_emergency_calls: boolean;
+      redemption?: MissionConfig | null;
+    }
+  | {
       type: 'app_block';
       apps: BlockedAppSpec[];
       duration_mode: BlockDurationMode;
       redemption?: MissionConfig | null;
     }
+  | { type: 'wake_up_tax'; amount_label: string }
+  | { type: 'cold_shower_proof' }
+  | { type: 'extra_alarm_penalty'; minutes_earlier: number }
+  | { type: 'public_roast_message'; message: string }
   | { type: 'shame_badge'; title: string; duration_hours: number }
   | { type: 'mandatory_selfie' }
   | { type: 'room_dare_debt'; description: string }

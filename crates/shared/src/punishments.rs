@@ -37,10 +37,25 @@ pub enum BlockDurationMode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PunishmentConfig {
+    PhoneLockdown {
+        duration_minutes: u32,
+        allow_emergency_calls: bool,
+        redemption: Option<MissionConfig>,
+    },
     AppBlock {
         apps: Vec<BlockedAppSpec>,
         duration_mode: BlockDurationMode,
         redemption: Option<MissionConfig>,
+    },
+    WakeUpTax {
+        amount_label: String,
+    },
+    ColdShowerProof,
+    ExtraAlarmPenalty {
+        minutes_earlier: u32,
+    },
+    PublicRoastMessage {
+        message: String,
     },
     ShameBadge {
         title: String,

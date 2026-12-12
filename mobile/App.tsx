@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { SafeAreaView, StatusBar, StyleSheet, View } from 'react-native';
+import { Platform, StatusBar, StyleSheet, View } from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Home, Settings, ShieldAlert, Users } from 'lucide-react-native';
 import { COLORS } from './src/theme';
@@ -95,7 +96,10 @@ function WakeRaceShell() {
       setUser(me);
 
       for (const item of p) {
-        if (item.config.type === 'app_block' && item.status === 'active') {
+        if (item.config.type === 'phone_lockdown' && item.status === 'active') {
+          const untilMs = item.expires_at ? new Date(item.expires_at).getTime() : 0;
+          await startAppBlock(item.id, ['*'], untilMs, t.penalties.startRedemption);
+        } else if (item.config.type === 'app_block' && item.status === 'active') {
           const pkgs = item.config.apps.map((a) => a.android_package);
           const untilMs = item.expires_at ? new Date(item.expires_at).getTime() : 0;
           await startAppBlock(item.id, pkgs, untilMs, t.penalties.startRedemption);
@@ -391,17 +395,69 @@ function WakeRaceShell() {
   );
 }
 
+function AppContent() {
+  const insets = useSafeAreaInsets();
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    let viewport = document.querySelector('meta[name="viewport"]');
+    if (!viewport) {
+      viewport = document.createElement('meta');
+      viewport.setAttribute('name', 'viewport');
+      document.head.appendChild(viewport);
+    }
+    viewport.setAttribute(
+      'content',
+      'width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover'
+    );
+    const ensureMeta = (name: string, content: string) => {
+      if (!document.querySelector(`meta[name="${name}"]`)) {
+        const m = document.createElement('meta');
+        m.setAttribute('name', name);
+        m.setAttribute('content', content);
+        document.head.appendChild(m);
+      }
+    };
+    ensureMeta('apple-mobile-web-app-capable', 'yes');
+    ensureMeta('apple-mobile-web-app-status-bar-style', 'black-translucent');
+  }, []);
+
+  const safeFramePadding: any =
+    Platform.OS === 'web'
+      ? {
+          paddingTop: 'max(env(safe-area-inset-top, 0px), 12px)',
+          paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 8px)',
+          paddingLeft: 'env(safe-area-inset-left, 0px)',
+          paddingRight: 'env(safe-area-inset-right, 0px)',
+        }
+      : {
+          paddingTop: Math.max(
+            insets.top,
+            Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) : 14
+          ),
+          paddingBottom: Math.max(insets.bottom, 10),
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        };
+
+  return (
+    <View style={styles.root}>
+      <StatusBar barStyle="light-content" />
+      <View style={[styles.phoneFrame, safeFramePadding]}>
+        <TopographicBackdrop />
+        <WakeRaceShell />
+      </View>
+    </View>
+  );
+}
+
 export default function App() {
   return (
-    <I18nProvider>
-      <SafeAreaView style={styles.root}>
-        <StatusBar barStyle="light-content" />
-        <View style={styles.phoneFrame}>
-          <TopographicBackdrop />
-          <WakeRaceShell />
-        </View>
-      </SafeAreaView>
-    </I18nProvider>
+    <SafeAreaProvider>
+      <I18nProvider>
+        <AppContent />
+      </I18nProvider>
+    </SafeAreaProvider>
   );
 }
 

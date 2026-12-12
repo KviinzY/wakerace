@@ -53,6 +53,8 @@ export function formatMissionLabel(m: MissionConfig, t: TranslationDict): string
 
 export function formatPunishmentSummary(p: PunishmentConfig, t: TranslationDict): string {
   switch (p.type) {
+    case 'phone_lockdown':
+      return `📵 ${t.builder.phoneLockdownToggle} (${p.duration_minutes}m)`;
     case 'app_block': {
       const names = p.apps.map((a) => a.display_name).join(', ') || 'Apps';
       const dur =
@@ -63,6 +65,14 @@ export function formatPunishmentSummary(p: PunishmentConfig, t: TranslationDict)
             : t.builder.durRedemption;
       return `🔒 ${names} (${dur})`;
     }
+    case 'wake_up_tax':
+      return `💰 ${p.amount_label}`;
+    case 'cold_shower_proof':
+      return `🥶 ${t.builder.coldShowerToggle}`;
+    case 'extra_alarm_penalty':
+      return `⏰ ${t.builder.earlyAlarmToggle} (-${p.minutes_earlier}m)`;
+    case 'public_roast_message':
+      return `📢 ${p.message}`;
     case 'shame_badge':
       return `🤡 ${p.title} (${p.duration_hours}h)`;
     case 'mandatory_selfie':

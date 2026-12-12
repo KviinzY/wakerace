@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { CheckCircle2, Lock, ShieldAlert, Unlock, X } from 'lucide-react-native';
+import { Modal, Platform, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CheckCircle2, Lock, ShieldAlert, Smartphone, Unlock, X } from 'lucide-react-native';
 import { COLORS, UI } from '../theme';
 import { useI18n } from '../i18n';
 import { ApiClient } from '../lib/api';
@@ -17,6 +18,7 @@ interface Props {
 }
 
 export function PunishmentsScreen({ api, punishments, onRefresh }: Props) {
+  const insets = useSafeAreaInsets();
   const { t } = useI18n();
   const [previewLock, setPreviewLock] = useState<ActivePunishment | null>(null);
   const [redeemTarget, setRedeemTarget] = useState<{
@@ -25,10 +27,17 @@ export function PunishmentsScreen({ api, punishments, onRefresh }: Props) {
   } | null>(null);
 
   const startRedemption = (p: ActivePunishment) => {
-    const mission: MissionConfig =
-      p.config.type === 'app_block' && p.config.redemption
-        ? p.config.redemption
-        : { type: 'pose_exercise', exercise: 'pushups', target: 50 };
+    let mission: MissionConfig = { type: 'pose_exercise', exercise: 'pushups', target: 50 };
+    if ((p.config.type === 'app_block' || p.config.type === 'phone_lockdown') && p.config.redemption) {
+      mission = p.config.redemption;
+    } else if (p.config.type === 'cold_shower_proof') {
+      mission = {
+        type: 'photo_proof',
+        preset: 'custom',
+        custom_prompt: 'Cold shower / ice water face splash proof',
+        verification: 'peer_only',
+      };
+    }
     setPreviewLock(null);
     setRedeemTarget({ punishment: p, mission });
   };
@@ -40,6 +49,22 @@ export function PunishmentsScreen({ api, punishments, onRefresh }: Props) {
     setRedeemTarget(null);
     onRefresh();
   };
+
+  const modalSafeStyle: any =
+    Platform.OS === 'web'
+      ? {
+          paddingTop: 'max(env(safe-area-inset-top, 0px), 16px)',
+          paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 16px)',
+        }
+      : {
+          paddingTop: Math.max(
+            insets.top,
+            Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) : 16
+          ),
+          paddingBottom: Math.max(insets.bottom, 16),
+        };
+
+  const isPreviewFullPhone = previewLock?.config.type === 'phone_lockdown';
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -67,24 +92,39 @@ export function PunishmentsScreen({ api, punishments, onRefresh }: Props) {
             style={[UI.cardElevated, { borderColor: 'rgba(255, 59, 107, 0.45)', gap: 12 }]}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <ShieldAlert size={20} color={COLORS.crimson} />
+              {p.config.type === 'phone_lockdown' ? (
+                <Smartphone size={20} color={COLORS.crimson} />
+              ) : (
+                <ShieldAlert size={20} color={COLORS.crimson} />
+              )}
               <Text style={{ color: COLORS.crimson, fontWeight: '900', fontSize: 15, flex: 1 }}>
                 {formatPunishmentSummary(p.config, t)}
               </Text>
             </View>
 
-            {p.config.type === 'app_block' && (
+            {(p.config.type === 'app_block' || p.config.type === 'phone_lockdown') && (
               <>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                  {p.config.apps.map((app) => (
-                    <View key={app.display_name} style={styles.appChip}>
-                      <Lock size={12} color={COLORS.crimson} />
-                      <Text style={{ color: COLORS.text, fontSize: 12, fontWeight: '700' }}>
-                        {app.display_name}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
+                {p.config.type === 'app_block' && (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    {p.config.apps.map((app) => (
+                      <View key={app.display_name} style={styles.appChip}>
+                        <Lock size={12} color={COLORS.crimson} />
+                        <Text style={{ color: COLORS.text, fontSize: 12, fontWeight: '700' }}>
+                          {app.display_name}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
+                {p.config.type === 'phone_lockdown' && (
+                  <View style={styles.appChip}>
+                    <Lock size={12} color={COLORS.crimson} />
+                    <Text style={{ color: COLORS.text, fontSize: 12, fontWeight: '700' }}>
+                      {t.penalties.fullLockOverlayTitle}
+                    </Text>
+                  </View>
+                )}
 
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <SpringButton
@@ -107,15 +147,26 @@ export function PunishmentsScreen({ api, punishments, onRefresh }: Props) {
                 </View>
               </>
             )}
+
+            {p.config.type === 'cold_shower_proof' && (
+              <SpringButton style={UI.mintBtn} onPress={() => startRedemption(p)}>
+                <Unlock size={15} color="#041A13" />
+                <Text style={UI.mintBtnText}>{t.penalties.proveColdShower}</Text>
+              </SpringButton>
+            )}
           </FadeSlideView>
         ))
       )}
 
       <Modal visible={!!previewLock} animationType="fade">
-        <View style={styles.lockOverlay}>
+        <View style={[styles.lockOverlay, modalSafeStyle]}>
           <Lock size={54} color={COLORS.crimson} />
-          <Text style={styles.lockTitle}>{t.penalties.lockOverlayTitle}</Text>
-          <Text style={styles.lockDesc}>{t.penalties.lockOverlayDesc}</Text>
+          <Text style={styles.lockTitle}>
+            {isPreviewFullPhone ? t.penalties.fullLockOverlayTitle : t.penalties.lockOverlayTitle}
+          </Text>
+          <Text style={styles.lockDesc}>
+            {isPreviewFullPhone ? t.penalties.fullLockOverlayDesc : t.penalties.lockOverlayDesc}
+          </Text>
           {previewLock && (
             <SpringButton
               style={[UI.mintBtn, { width: '100%' }]}
@@ -132,7 +183,7 @@ export function PunishmentsScreen({ api, punishments, onRefresh }: Props) {
       </Modal>
 
       <Modal visible={!!redeemTarget} animationType="slide">
-        <View style={styles.redeemScreen}>
+        <View style={[styles.redeemScreen, modalSafeStyle]}>
           <View style={styles.redeemHeader}>
             <Text style={{ color: COLORS.text, fontSize: 18, fontWeight: '900' }}>
               {t.penalties.startRedemption}
@@ -171,6 +222,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
+    alignSelf: 'flex-start',
   },
   lockOverlay: {
     flex: 1,

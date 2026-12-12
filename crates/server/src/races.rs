@@ -688,6 +688,9 @@ pub async fn finalize_race_if_open(
                 }
                 let now = Utc::now();
                 let expires_at = match cfg {
+                    PunishmentConfig::PhoneLockdown {
+                        duration_minutes, ..
+                    } => Some(now + Duration::minutes((*duration_minutes).max(5) as i64)),
                     PunishmentConfig::AppBlock { duration_mode, .. } => match duration_mode {
                         BlockDurationMode::Hours { hours } => {
                             Some(now + Duration::hours((*hours).max(1) as i64))
@@ -737,6 +740,38 @@ pub async fn finalize_race_if_open(
                 .ok();
 
                 state.emit_punishment(punishment).await;
+
+                if let PunishmentConfig::PublicRoastMessage { message } = cfg {
+                    let roast_msg = RoomChatMessage {
+                        id: Uuid::new_v4(),
+                        room_id: summary.room_id,
+                        user_id: None,
+                        username: "WakeRace Referee".to_string(),
+                        kind: "system".to_string(),
+                        body: format!("📢 {} lost the race: \"{}\"", p.username, message),
+                        created_at: Utc::now(),
+                    };
+                    sqlx::query(
+                        "INSERT INTO room_messages (id, room_id, user_id, username, kind, body, created_at) VALUES (?, ?, NULL, ?, ?, ?, ?)",
+                    )
+                    .bind(roast_msg.id.to_string())
+                    .bind(roast_msg.room_id.to_string())
+                    .bind(&roast_msg.username)
+                    .bind(&roast_msg.kind)
+                    .bind(&roast_msg.body)
+                    .bind(roast_msg.created_at.to_rfc3339())
+                    .execute(&state.pool)
+                    .await
+                    .ok();
+
+                    state
+                        .hub
+                        .broadcast_room(
+                            summary.room_id,
+                            ServerEvent::RoomChatMessage { message: roast_msg },
+                        )
+                        .await;
+                }
             }
         } else {
             sqlx::query("UPDATE users SET wins = wins + 1, streak = streak + 1, elo = elo + 25 WHERE id = ?")
@@ -1278,12 +1313,20 @@ pub async fn ios_shortcut_status(
                 }
             }
             active_count += 1;
-            if let PunishmentConfig::AppBlock { apps, .. } = p.config {
-                for app in apps {
-                    if !blocked_apps.contains(&app.display_name) {
-                        blocked_apps.push(app.display_name);
+            match p.config {
+                PunishmentConfig::PhoneLockdown { .. } => {
+                    if !blocked_apps.iter().any(|x| x == "FULL PHONE LOCKDOWN") {
+                        blocked_apps.push("FULL PHONE LOCKDOWN".to_string());
                     }
                 }
+                PunishmentConfig::AppBlock { apps, .. } => {
+                    for app in apps {
+                        if !blocked_apps.contains(&app.display_name) {
+                            blocked_apps.push(app.display_name);
+                        }
+                    }
+                }
+                _ => {}
             }
         }
     }

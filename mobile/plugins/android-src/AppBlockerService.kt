@@ -25,6 +25,15 @@ class AppBlockerService : Service() {
     companion object {
         const val ACTION_START_BLOCK = "app.wakerace.START_BLOCK"
         const val ACTION_STOP_BLOCK = "app.wakerace.STOP_BLOCK"
+        private val SAFE_EMERGENCY_PACKAGES = setOf(
+            "com.android.systemui",
+            "com.android.dialer",
+            "com.google.android.dialer",
+            "com.samsung.android.dialer",
+            "com.android.incallui",
+            "com.android.phone",
+            "com.samsung.android.incallui"
+        )
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -44,8 +53,13 @@ class AppBlockerService : Service() {
                 return
             }
             val fg = queryForegroundPackage()
-            if (fg != null && blockedPackages.contains(fg) && fg != packageName) {
-                showOverlay(fg)
+            val fullLockdown = blockedPackages.contains("*")
+            val shouldLock = fg != null &&
+                fg != packageName &&
+                !SAFE_EMERGENCY_PACKAGES.contains(fg) &&
+                (fullLockdown || blockedPackages.contains(fg))
+            if (shouldLock && fg != null) {
+                showOverlay(if (fullLockdown) "FULL PHONE LOCKED" else fg)
             } else {
                 hideOverlay()
             }
@@ -118,7 +132,7 @@ class AppBlockerService : Service() {
                 gravity = Gravity.CENTER
             })
             addView(TextView(context).apply {
-                text = "Blocked: $pkg"
+                text = if (pkg == "FULL PHONE LOCKED") "FULL PHONE LOCKED" else "Blocked: $pkg"
                 textSize = 22f
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
