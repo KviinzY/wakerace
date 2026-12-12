@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { AlarmClock, Flame, Globe } from 'lucide-react-native';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Flame, Globe } from 'lucide-react-native';
 import { COLORS, UI } from '../theme';
 import { useI18n } from '../i18n';
 import { ApiClient } from '../lib/api';
@@ -56,7 +56,10 @@ export function AuthScreen({ api, onAuthenticated }: Props) {
     <ScrollView contentContainerStyle={styles.container}>
       <FadeSlideView style={styles.topRow}>
         <View style={styles.brandBadge}>
-          <AlarmClock size={15} color="#FFFFFF" />
+          <Image
+            source={require('../../assets/icon.png')}
+            style={{ width: 24, height: 24, borderRadius: 7 }}
+          />
           <Text style={styles.brandText}>{t.app.name}</Text>
         </View>
         <SpringButton style={UI.pill} onPress={() => setLang(lang === 'en' ? 'sr' : 'en')}>

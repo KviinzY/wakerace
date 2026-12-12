@@ -420,6 +420,12 @@ function AppContent() {
     };
     ensureMeta('apple-mobile-web-app-capable', 'yes');
     ensureMeta('apple-mobile-web-app-status-bar-style', 'black-translucent');
+    if (!document.querySelector('link[rel="apple-touch-icon"]')) {
+      const link = document.createElement('link');
+      link.setAttribute('rel', 'apple-touch-icon');
+      link.setAttribute('href', './apple-touch-icon.png');
+      document.head.appendChild(link);
+    }
   }, []);
 
   const safeFramePadding: any =

@@ -1,6 +1,8 @@
-# WakeRace
-
-**Wake up first. Or pay the price.**
+<div align="center">
+  <img src="docs/logo.png" width="92" alt="WakeRace Logo" style="border-radius: 22px;" />
+  <h1>WakeRace</h1>
+  <p><strong>Wake up first. Or pay the price.</strong></p>
+</div>
 
 [![CI](https://github.com/KviinzY/wakerace/actions/workflows/ci.yml/badge.svg)](https://github.com/KviinzY/wakerace/actions/workflows/ci.yml)
 [![Release](https://github.com/KviinzY/wakerace/actions/workflows/release.yml/badge.svg)](https://github.com/KviinzY/wakerace/releases/latest)

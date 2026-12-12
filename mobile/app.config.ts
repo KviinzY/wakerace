@@ -31,6 +31,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     slug: 'wakerace',
     version: '1.0.0',
     orientation: 'portrait',
+    icon: './assets/icon.png',
     userInterfaceStyle: 'dark',
     scheme: 'wakerace',
     ios: {
@@ -49,7 +50,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     android: {
       package: 'app.wakerace.mobile',
       adaptiveIcon: {
-        backgroundColor: '#09090B',
+        foregroundImage: './assets/android-icon-foreground.png',
+        backgroundImage: './assets/android-icon-background.png',
+        backgroundColor: '#070911',
       },
       permissions: [
         'CAMERA',
@@ -71,6 +74,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     web: {
       bundler: 'metro',
       output: 'single',
+      favicon: './assets/favicon.png',
     },
     plugins,
   };
