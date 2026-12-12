@@ -9,6 +9,7 @@ class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val svc = Intent(context, AlarmSoundService::class.java).apply {
             putExtra("title", intent.getStringExtra("title") ?: "WakeRace Alarm")
+            intent.getStringExtra("ringtoneUri")?.let { putExtra("ringtoneUri", it) }
         }
         ContextCompat.startForegroundService(context, svc)
     }

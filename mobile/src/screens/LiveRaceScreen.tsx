@@ -41,6 +41,9 @@ interface Props {
   user: UserProfile;
   alarm: SharedAlarm;
   race: RaceSummary;
+  offlineSolo?: boolean;
+  onLocalComplete?: () => Promise<void>;
+  onLocalForfeit?: () => Promise<void>;
   pendingPeerProof: PhotoProofSubmission | null;
   onClearPeerProof: () => void;
   onFinishExit: () => void;
@@ -59,6 +62,9 @@ export function LiveRaceScreen({
   user,
   alarm,
   race,
+  offlineSolo = false,
+  onLocalComplete,
+  onLocalForfeit,
   pendingPeerProof,
   onClearPeerProof,
   onFinishExit,
@@ -69,6 +75,7 @@ export function LiveRaceScreen({
   const [stepIdx, setStepIdx] = useState(0);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [finished, setFinished] = useState(false);
+  const [localLost, setLocalLost] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [finishBanner, setFinishBanner] = useState<string | null>(null);
 
@@ -122,22 +129,45 @@ export function LiveRaceScreen({
   const totalCount = race.participants.length;
   const loserQuota = totalCount <= 1 ? 0 : totalCount < 5 ? 1 : 2;
   const currentMission = alarm.missions[stepIdx]?.config;
-  const raceClosed = !!race.finished_at;
+  const raceClosed = !!race.finished_at || (offlineSolo && (finished || localLost));
+
+  useEffect(() => {
+    if (!offlineSolo || finished || localLost) return;
+    const deadlineMs = new Date(race.deadline_at).getTime();
+    const id = setInterval(() => {
+      if (Date.now() >= deadlineMs) {
+        setLocalLost(true);
+        void onLocalForfeit?.();
+      }
+    }, 1500);
+    return () => clearInterval(id);
+  }, [offlineSolo, finished, localLost, race.deadline_at]);
 
   const handleStepComplete = async () => {
     triggerHaptic('success');
     if (stepIdx + 1 < alarm.missions.length) {
       const nextIdx = stepIdx + 1;
       setStepIdx(nextIdx);
-      api.reportProgress(race.id, nextIdx, 0).catch(() => {});
+      if (!offlineSolo) {
+        api.reportProgress(race.id, nextIdx, 0).catch(() => {});
+      }
     } else {
       setFinished(true);
-      await api.completeRace(race.id).catch(() => {});
+      if (offlineSolo) {
+        await onLocalComplete?.();
+      } else {
+        await api.completeRace(race.id).catch(() => {});
+      }
     }
   };
 
   const handleForfeit = async () => {
-    await api.forfeitRace(race.id).catch(() => {});
+    if (offlineSolo) {
+      setLocalLost(true);
+      await onLocalForfeit?.();
+    } else {
+      await api.forfeitRace(race.id).catch(() => {});
+    }
   };
 
   const meParticipant = race.participants.find((p) => p.user_id === user.id);
@@ -148,7 +178,7 @@ export function LiveRaceScreen({
         <View style={styles.topRow}>
           <View style={styles.liveBadge}>
             <Zap size={13} color="#FFFFFF" />
-            <Text style={styles.liveText}>{t.race.liveRace}</Text>
+            <Text style={styles.liveText}>{offlineSolo ? t.solo.soloChallenge : t.race.liveRace}</Text>
           </View>
 
           <View style={styles.clockPill}>
@@ -156,17 +186,19 @@ export function LiveRaceScreen({
             <Text style={styles.clockText}>{elapsedSec}s</Text>
           </View>
 
-          <SpringButton
-            style={styles.gridToggleBtn}
-            onPress={() => setDrawerOpen(true)}
-            accessibilityLabel="Open Live Standings"
-          >
-            <PanelRightOpen size={14} color={COLORS.mint} />
-            <Text style={styles.gridToggleText}>
-              {t.race.liveGridBtn} ({finishedCount}/{totalCount})
-            </Text>
-            <ChevronRight size={13} color={COLORS.mint} />
-          </SpringButton>
+          {!offlineSolo && (
+            <SpringButton
+              style={styles.gridToggleBtn}
+              onPress={() => setDrawerOpen(true)}
+              accessibilityLabel="Open Live Standings"
+            >
+              <PanelRightOpen size={14} color={COLORS.mint} />
+              <Text style={styles.gridToggleText}>
+                {t.race.liveGridBtn} ({finishedCount}/{totalCount})
+              </Text>
+              <ChevronRight size={13} color={COLORS.mint} />
+            </SpringButton>
+          )}
         </View>
 
         {finishBanner && (
@@ -175,26 +207,28 @@ export function LiveRaceScreen({
           </FadeSlideView>
         )}
 
-        <SpringButton style={styles.miniStrip} onPress={() => setDrawerOpen(true)}>
-          <Text style={styles.miniStripLabel}>
-            {finishedCount}/{totalCount} {t.race.completedBadge}
-          </Text>
-          <View style={styles.miniDotsRow}>
-            {sortedStandings.slice(0, 8).map((p) => (
-              <View
-                key={p.user_id}
-                style={[
-                  styles.miniDot,
-                  p.status === 'finished'
-                    ? { backgroundColor: COLORS.mint }
-                    : p.status === 'dnf'
-                      ? { backgroundColor: COLORS.crimson }
-                      : { backgroundColor: 'rgba(255,255,255,0.22)' },
-                ]}
-              />
-            ))}
-          </View>
-        </SpringButton>
+        {!offlineSolo && (
+          <SpringButton style={styles.miniStrip} onPress={() => setDrawerOpen(true)}>
+            <Text style={styles.miniStripLabel}>
+              {finishedCount}/{totalCount} {t.race.completedBadge}
+            </Text>
+            <View style={styles.miniDotsRow}>
+              {sortedStandings.slice(0, 8).map((p) => (
+                <View
+                  key={p.user_id}
+                  style={[
+                    styles.miniDot,
+                    p.status === 'finished'
+                      ? { backgroundColor: COLORS.mint }
+                      : p.status === 'dnf'
+                        ? { backgroundColor: COLORS.crimson }
+                        : { backgroundColor: 'rgba(255,255,255,0.22)' },
+                  ]}
+                />
+              ))}
+            </View>
+          </SpringButton>
+        )}
 
         {pendingPeerProof && pendingPeerProof.user_id !== user.id && (
           <View style={[UI.cardElevated, { borderColor: COLORS.amber }]}>
@@ -256,7 +290,9 @@ export function LiveRaceScreen({
                 mission={currentMission}
                 isSimulation={race.is_simulation}
                 onProgress={(pct) => {
-                  api.reportProgress(race.id, stepIdx, pct).catch(() => {});
+                  if (!offlineSolo) {
+                    api.reportProgress(race.id, stepIdx, pct).catch(() => {});
+                  }
                 }}
                 onComplete={handleStepComplete}
               />
@@ -277,39 +313,75 @@ export function LiveRaceScreen({
               </Text>
             </View>
 
-            {sortedStandings.map((p, idx) => (
-              <View
-                key={p.user_id}
-                style={[
-                  styles.resRow,
-                  p.is_loser
-                    ? { borderColor: COLORS.crimson, backgroundColor: COLORS.crimsonSoft }
-                    : { borderColor: COLORS.mint, backgroundColor: COLORS.mintSoft },
-                ]}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  {p.is_loser ? (
-                    <ShieldAlert size={16} color={COLORS.crimson} />
-                  ) : (
-                    <Award size={16} color={COLORS.mint} />
-                  )}
-                  <Text style={{ color: COLORS.text, fontWeight: '800' }}>
-                    {ordinalRank(idx + 1)} {p.username}
+            {offlineSolo ? (
+              <>
+                <View
+                  style={[
+                    styles.resRow,
+                    localLost
+                      ? { borderColor: COLORS.crimson, backgroundColor: COLORS.crimsonSoft }
+                      : { borderColor: COLORS.mint, backgroundColor: COLORS.mintSoft },
+                  ]}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    {localLost ? (
+                      <ShieldAlert size={16} color={COLORS.crimson} />
+                    ) : (
+                      <Award size={16} color={COLORS.mint} />
+                    )}
+                    <Text style={{ color: COLORS.text, fontWeight: '800' }}>
+                      {user.display_name || user.username}
+                    </Text>
+                  </View>
+                  <Text
+                    style={{
+                      color: localLost ? COLORS.crimson : COLORS.mint,
+                      fontWeight: '900',
+                      fontSize: 11,
+                    }}
+                  >
+                    {localLost ? t.race.loserBadge : t.race.winnerBadge}
                   </Text>
                 </View>
-                <Text
-                  style={{
-                    color: p.is_loser ? COLORS.crimson : COLORS.mint,
-                    fontWeight: '900',
-                    fontSize: 11,
-                  }}
-                >
-                  {p.is_loser ? t.race.loserBadge : t.race.winnerBadge}
+                <Text style={{ color: COLORS.textMuted, fontSize: 13 }}>
+                  {localLost ? t.solo.soloForfeitSub : t.solo.soloVictorySub}
                 </Text>
-              </View>
-            ))}
+              </>
+            ) : (
+              sortedStandings.map((p, idx) => (
+                <View
+                  key={p.user_id}
+                  style={[
+                    styles.resRow,
+                    p.is_loser
+                      ? { borderColor: COLORS.crimson, backgroundColor: COLORS.crimsonSoft }
+                      : { borderColor: COLORS.mint, backgroundColor: COLORS.mintSoft },
+                  ]}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    {p.is_loser ? (
+                      <ShieldAlert size={16} color={COLORS.crimson} />
+                    ) : (
+                      <Award size={16} color={COLORS.mint} />
+                    )}
+                    <Text style={{ color: COLORS.text, fontWeight: '800' }}>
+                      {ordinalRank(idx + 1)} {p.username}
+                    </Text>
+                  </View>
+                  <Text
+                    style={{
+                      color: p.is_loser ? COLORS.crimson : COLORS.mint,
+                      fontWeight: '900',
+                      fontSize: 11,
+                    }}
+                  >
+                    {p.is_loser ? t.race.loserBadge : t.race.winnerBadge}
+                  </Text>
+                </View>
+              ))
+            )}
 
-            {meParticipant?.is_loser && (
+            {(meParticipant?.is_loser || localLost) && (
               <SpringButton style={UI.dangerBtn} onPress={onGoToPenalties}>
                 <ShieldAlert size={16} color={COLORS.crimson} />
                 <Text style={{ color: COLORS.crimson, fontWeight: '800' }}>

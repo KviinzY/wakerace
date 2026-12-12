@@ -7,6 +7,7 @@ import { useI18n } from '../i18n';
 import { ApiClient } from '../lib/api';
 import { formatPunishmentSummary } from '../lib/missionLabels';
 import { stopAppBlock } from '../lib/nativeBlocker';
+import { SOLO_ROOM_ID } from '../lib/soloStore';
 import { ActivePunishment, MissionConfig } from '../lib/types';
 import { MissionDispatcher } from '../components/missions/MissionDispatcher';
 import { FadeSlideView, SpringButton } from '../components/Motion';
@@ -14,10 +15,11 @@ import { FadeSlideView, SpringButton } from '../components/Motion';
 interface Props {
   api: ApiClient;
   punishments: ActivePunishment[];
+  onRedeemLocal?: (punishmentId: string) => Promise<void>;
   onRefresh: () => void;
 }
 
-export function PunishmentsScreen({ api, punishments, onRefresh }: Props) {
+export function PunishmentsScreen({ api, punishments, onRedeemLocal, onRefresh }: Props) {
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
   const [previewLock, setPreviewLock] = useState<ActivePunishment | null>(null);
@@ -44,7 +46,11 @@ export function PunishmentsScreen({ api, punishments, onRefresh }: Props) {
 
   const completeRedemption = async () => {
     if (!redeemTarget) return;
-    await api.redeemPunishment(redeemTarget.punishment.id);
+    if (redeemTarget.punishment.room_id === SOLO_ROOM_ID && onRedeemLocal) {
+      await onRedeemLocal(redeemTarget.punishment.id);
+    } else {
+      await api.redeemPunishment(redeemTarget.punishment.id).catch(() => {});
+    }
     await stopAppBlock(redeemTarget.punishment.id);
     setRedeemTarget(null);
     onRefresh();

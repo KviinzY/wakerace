@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Flame, Globe } from 'lucide-react-native';
+import { AlarmClock, Flame, Globe } from 'lucide-react-native';
 import { COLORS, UI } from '../theme';
 import { useI18n } from '../i18n';
 import { ApiClient } from '../lib/api';
@@ -10,9 +10,10 @@ import { FadeSlideView, SlidingTabBar, SpringButton } from '../components/Motion
 interface Props {
   api: ApiClient;
   onAuthenticated: (token: string, user: UserProfile, joinedRoomId?: string) => void;
+  onEnterSoloMode: (displayName: string) => void;
 }
 
-export function AuthScreen({ api, onAuthenticated }: Props) {
+export function AuthScreen({ api, onAuthenticated, onEnterSoloMode }: Props) {
   const { t, lang, setLang } = useI18n();
   const [showAccountTabs, setShowAccountTabs] = useState(false);
   const [tab, setTab] = useState<'guest' | 'login' | 'register'>('guest');
@@ -168,6 +169,14 @@ export function AuthScreen({ api, onAuthenticated }: Props) {
                 </Text>
               </>
             )}
+          </SpringButton>
+
+          <SpringButton
+            style={UI.mintBtn}
+            onPress={() => onEnterSoloMode(displayName.trim() || 'Solo Racer')}
+          >
+            <AlarmClock size={17} color="#041A13" />
+            <Text style={UI.mintBtnText}>{t.solo.enterSoloBtn}</Text>
           </SpringButton>
 
           <SpringButton

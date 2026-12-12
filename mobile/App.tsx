@@ -12,13 +12,14 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Download, Home, Settings, ShieldAlert, Users } from 'lucide-react-native';
+import { AlarmClock, Download, Home, Settings, ShieldAlert, Users } from 'lucide-react-native';
 import { COLORS, UI } from './src/theme';
 import { I18nProvider, useI18n } from './src/i18n';
 import { ApiClient } from './src/lib/api';
 import { AppUpdateInfo, checkForAppUpdate } from './src/lib/autoUpdater';
 import { WakeRaceSocket } from './src/lib/ws';
 import {
+  cancelAlarm,
   downloadAndInstallUpdate,
   getPermissionsStatus,
   scheduleAlarm,
@@ -26,6 +27,19 @@ import {
   stopAlarmRinging,
   stopAppBlock,
 } from './src/lib/nativeBlocker';
+import {
+  applySoloRaceOutcome,
+  buildLocalSoloRace,
+  loadAppMode,
+  loadSoloAlarms,
+  loadSoloProfile,
+  loadSoloPunishments,
+  redeemSoloPunishment,
+  saveAppMode,
+  saveSoloAlarms,
+  saveSoloProfile,
+  SOLO_ROOM_ID,
+} from './src/lib/soloStore';
 import {
   ActivePunishment,
   newUuid,
@@ -40,6 +54,7 @@ import { FadeSlideView, SlidingTabBar, SpringButton } from './src/components/Mot
 import { PermissionsGateScreen } from './src/screens/PermissionsGateScreen';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
+import { SoloAlarmsScreen } from './src/screens/SoloAlarmsScreen';
 import { RoomsScreen } from './src/screens/RoomsScreen';
 import { RoomDetailScreen } from './src/screens/RoomDetailScreen';
 import { AlarmBuilderModal } from './src/components/AlarmBuilderModal';
@@ -54,8 +69,14 @@ const DEFAULT_SERVER_URL =
 function WakeRaceShell() {
   const { t } = useI18n();
   const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
+  const [appMode, setAppMode] = useState<'auth' | 'solo' | 'online'>('auth');
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [soloUser, setSoloUser] = useState<UserProfile | null>(null);
+  const [soloAlarms, setSoloAlarms] = useState<SharedAlarm[]>([]);
+  const [soloPunishments, setSoloPunishments] = useState<ActivePunishment[]>([]);
+  const [showSoloBuilder, setShowSoloBuilder] = useState(false);
+  const [showOnlineSoloView, setShowOnlineSoloView] = useState(false);
   const [tab, setTab] = useState<'home' | 'rooms' | 'penalties' | 'settings'>('home');
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [builderRoomId, setBuilderRoomId] = useState<string | null>(null);
@@ -81,6 +102,36 @@ function WakeRaceShell() {
   const api = useMemo(() => new ApiClient(serverUrl, token), [serverUrl, token]);
   const wsRef = useRef<WakeRaceSocket | null>(null);
   const triggeredAlarmsRef = useRef<Set<string>>(new Set());
+
+  const engageNativePunishments = async (items: ActivePunishment[]) => {
+    for (const item of items) {
+      if (item.config.type === 'phone_lockdown' && item.status === 'active') {
+        const untilMs = item.expires_at ? new Date(item.expires_at).getTime() : 0;
+        await startAppBlock(item.id, ['*'], untilMs, t.penalties.startRedemption);
+      } else if (item.config.type === 'app_block' && item.status === 'active') {
+        const pkgs = item.config.apps.map((a) => a.android_package);
+        const untilMs = item.expires_at ? new Date(item.expires_at).getTime() : 0;
+        await startAppBlock(item.id, pkgs, untilMs, t.penalties.startRedemption);
+      }
+    }
+  };
+
+  const refreshSoloState = async () => {
+    const [sp, sa, spuns] = await Promise.all([
+      loadSoloProfile(),
+      loadSoloAlarms(),
+      loadSoloPunishments(),
+    ]);
+    setSoloUser(sp);
+    setSoloAlarms(sa);
+    setSoloPunishments(spuns);
+    for (const a of sa) {
+      if (a.enabled) {
+        scheduleAlarm(a.id, a.title, a.hour, a.minute, a.system_ringtone_uri).catch(() => {});
+      }
+    }
+    await engageNativePunishments(spuns);
+  };
 
   // Check mandatory Android permissions + available GitHub APK updates
   useEffect(() => {
@@ -115,6 +166,13 @@ function WakeRaceShell() {
   }, []);
 
   useEffect(() => {
+    refreshSoloState().catch(() => {});
+    loadAppMode()
+      .then((savedMode) => {
+        if (savedMode === 'solo') setAppMode('solo');
+      })
+      .catch(() => {});
+
     AsyncStorage.multiGet(['wakerace_server_url', 'wakerace_token'])
       .then(async (pairs) => {
         const savedUrl = pairs[0][1];
@@ -131,6 +189,7 @@ function WakeRaceShell() {
             const me = await client.me();
             setToken(savedTok);
             setUser(me);
+            setAppMode('online');
           } catch {
             AsyncStorage.removeItem('wakerace_token').catch(() => {});
           }
@@ -140,6 +199,7 @@ function WakeRaceShell() {
   }, []);
 
   const refreshData = async () => {
+    await refreshSoloState();
     if (!token) return;
     try {
       const [r, p, me] = await Promise.all([
@@ -159,22 +219,12 @@ function WakeRaceShell() {
         for (const a of det.alarms) {
           if (a.enabled) {
             collectedAlarms.push(a);
-            scheduleAlarm(a.id, a.title, a.hour, a.minute).catch(() => {});
+            scheduleAlarm(a.id, a.title, a.hour, a.minute, a.system_ringtone_uri).catch(() => {});
           }
         }
       }
       setAllAlarms(collectedAlarms);
-
-      for (const item of p) {
-        if (item.config.type === 'phone_lockdown' && item.status === 'active') {
-          const untilMs = item.expires_at ? new Date(item.expires_at).getTime() : 0;
-          await startAppBlock(item.id, ['*'], untilMs, t.penalties.startRedemption);
-        } else if (item.config.type === 'app_block' && item.status === 'active') {
-          const pkgs = item.config.apps.map((a) => a.android_package);
-          const untilMs = item.expires_at ? new Date(item.expires_at).getTime() : 0;
-          await startAppBlock(item.id, pkgs, untilMs, t.penalties.startRedemption);
-        }
-      }
+      await engageNativePunishments(p);
     } catch {}
   };
 
@@ -201,9 +251,12 @@ function WakeRaceShell() {
     return () => sock.close();
   }, [token, serverUrl]);
 
-  // Real-time alarm clock watcher: fires SharedAlarms at exact HH:MM (solo or multiplayer)
+  // Real-time alarm clock watcher: fires both offline Solo alarms & online SharedAlarms at HH:MM
+  const combinedAlarms = useMemo(() => [...soloAlarms, ...allAlarms], [soloAlarms, allAlarms]);
+  const activeProfile = appMode === 'online' ? (user ?? soloUser) : soloUser;
+
   useEffect(() => {
-    if (!token || !user || allAlarms.length === 0) return;
+    if (appMode === 'auth' || !activeProfile || combinedAlarms.length === 0) return;
 
     const tick = async () => {
       if (ringingState || liveRaceState) return;
@@ -212,17 +265,24 @@ function WakeRaceShell() {
       const mm = now.getMinutes();
       const dayKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}-${hh}:${mm}`;
 
-      for (const alarm of allAlarms) {
+      for (const alarm of combinedAlarms) {
         if (!alarm.enabled) continue;
         if (alarm.hour === hh && alarm.minute === mm) {
           const triggerKey = `${alarm.id}-${dayKey}`;
           if (triggeredAlarmsRef.current.has(triggerKey)) continue;
           triggeredAlarmsRef.current.add(triggerKey);
-          try {
-            const race = await api.startRace(alarm.room_id, alarm.id);
+
+          if (alarm.is_local_solo || alarm.room_id === SOLO_ROOM_ID) {
+            const race = buildLocalSoloRace(alarm, activeProfile);
             setRingingState({ race, alarm });
             break;
-          } catch {}
+          } else if (token) {
+            try {
+              const race = await api.startRace(alarm.room_id, alarm.id);
+              setRingingState({ race, alarm });
+              break;
+            } catch {}
+          }
         }
       }
     };
@@ -230,7 +290,7 @@ function WakeRaceShell() {
     void tick();
     const id = setInterval(() => void tick(), 3000);
     return () => clearInterval(id);
-  }, [token, user, allAlarms, ringingState, liveRaceState]);
+  }, [appMode, activeProfile, token, combinedAlarms, ringingState, liveRaceState]);
 
   useEffect(() => {
     if (selectedRoomId) wsRef.current?.subscribeRoom(selectedRoomId);
@@ -316,23 +376,85 @@ function WakeRaceShell() {
     setTab('rooms');
   };
 
+  const handleEnterSoloMode = async (displayName: string) => {
+    const existing = await loadSoloProfile(displayName);
+    const updated =
+      displayName.trim() && existing.display_name !== displayName.trim()
+        ? { ...existing, display_name: displayName.trim() }
+        : existing;
+    await saveSoloProfile(updated);
+    setSoloUser(updated);
+    await saveAppMode('solo');
+    setAppMode('solo');
+    setTab('home');
+    await refreshSoloState();
+  };
+
+  const handleSaveLocalSoloAlarm = async (alarm: SharedAlarm) => {
+    const next = [...soloAlarms, alarm];
+    setSoloAlarms(next);
+    await saveSoloAlarms(next);
+  };
+
+  const handleToggleSoloAlarm = async (alarmId: string) => {
+    const next = soloAlarms.map((a) => (a.id === alarmId ? { ...a, enabled: !a.enabled } : a));
+    setSoloAlarms(next);
+    await saveSoloAlarms(next);
+    const target = next.find((a) => a.id === alarmId);
+    if (target) {
+      if (target.enabled) {
+        await scheduleAlarm(
+          target.id,
+          target.title,
+          target.hour,
+          target.minute,
+          target.system_ringtone_uri
+        ).catch(() => {});
+      } else {
+        await cancelAlarm(target.id).catch(() => {});
+      }
+    }
+  };
+
+  const handleDeleteSoloAlarm = async (alarmId: string) => {
+    const next = soloAlarms.filter((a) => a.id !== alarmId);
+    setSoloAlarms(next);
+    await saveSoloAlarms(next);
+    await cancelAlarm(alarmId).catch(() => {});
+  };
+
+  const handleTriggerSoloNow = (alarm: SharedAlarm) => {
+    const runner = activeProfile ?? soloUser;
+    if (!runner) return;
+    const race = buildLocalSoloRace(alarm, runner);
+    setRingingState({ race, alarm });
+  };
+
+  const mergedPunishments = useMemo(
+    () => (appMode === 'online' ? [...soloPunishments, ...punishments] : soloPunishments),
+    [appMode, soloPunishments, punishments]
+  );
+
   if (!permissionsReady) {
     return <PermissionsGateScreen onAllGranted={() => setPermissionsReady(true)} />;
   }
 
-  if (!token || !user) {
+  if (appMode === 'auth' || (appMode === 'online' && (!token || !user))) {
     return (
       <AuthScreen
         api={api}
         onAuthenticated={(tok, usr, joinedRoomId) => {
           setToken(tok);
           setUser(usr);
+          setAppMode('online');
+          saveAppMode('online').catch(() => {});
           AsyncStorage.setItem('wakerace_token', tok).catch(() => {});
           if (joinedRoomId) {
             setSelectedRoomId(joinedRoomId);
             setTab('rooms');
           }
         }}
+        onEnterSoloMode={handleEnterSoloMode}
       />
     );
   }
@@ -345,20 +467,46 @@ function WakeRaceShell() {
           const current = ringingState;
           setRingingState(null);
           await stopAlarmRinging().catch(() => {});
-          const updated = await api.dismissAlarm(current.race.id).catch(() => current.race);
+          const isSolo =
+            current.alarm.is_local_solo || current.alarm.room_id === SOLO_ROOM_ID;
+          const updated = isSolo
+            ? current.race
+            : await api.dismissAlarm(current.race.id).catch(() => current.race);
           setLiveRaceState({ race: updated, alarm: current.alarm });
         }}
       />
     );
   }
 
-  if (liveRaceState) {
+  if (liveRaceState && activeProfile) {
+    const isOfflineSoloRace =
+      !!liveRaceState.alarm.is_local_solo || liveRaceState.alarm.room_id === SOLO_ROOM_ID;
     return (
       <LiveRaceScreen
         api={api}
-        user={user}
+        user={activeProfile}
         alarm={liveRaceState.alarm}
         race={liveRaceState.race}
+        offlineSolo={isOfflineSoloRace}
+        onLocalComplete={async () => {
+          const res = await applySoloRaceOutcome(
+            liveRaceState.alarm,
+            soloUser ?? activeProfile,
+            'completed'
+          );
+          setSoloUser(res.user);
+        }}
+        onLocalForfeit={async () => {
+          const res = await applySoloRaceOutcome(
+            liveRaceState.alarm,
+            soloUser ?? activeProfile,
+            'forfeit'
+          );
+          setSoloUser(res.user);
+          const refreshed = await loadSoloPunishments();
+          setSoloPunishments(refreshed);
+          await engageNativePunishments(res.newPunishments);
+        }}
         pendingPeerProof={pendingPeerProof}
         onClearPeerProof={() => setPendingPeerProof(null)}
         onFinishExit={() => {
@@ -374,32 +522,124 @@ function WakeRaceShell() {
     );
   }
 
+  const navItems =
+    appMode === 'solo'
+      ? [
+          {
+            key: 'home' as const,
+            label: t.solo.soloBadge,
+            renderIcon: (active: boolean) => (
+              <AlarmClock size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
+            ),
+          },
+          {
+            key: 'penalties' as const,
+            label: t.nav.punishments,
+            badge: mergedPunishments.length > 0,
+            renderIcon: (active: boolean) => (
+              <ShieldAlert size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
+            ),
+          },
+          {
+            key: 'settings' as const,
+            label: t.nav.settings,
+            renderIcon: (active: boolean) => (
+              <Settings size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
+            ),
+          },
+        ]
+      : [
+          {
+            key: 'home' as const,
+            label: t.nav.home,
+            renderIcon: (active: boolean) => (
+              <Home size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
+            ),
+          },
+          {
+            key: 'rooms' as const,
+            label: t.nav.rooms,
+            renderIcon: (active: boolean) => (
+              <Users size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
+            ),
+          },
+          {
+            key: 'penalties' as const,
+            label: t.nav.punishments,
+            badge: mergedPunishments.length > 0,
+            renderIcon: (active: boolean) => (
+              <ShieldAlert size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
+            ),
+          },
+          {
+            key: 'settings' as const,
+            label: t.nav.settings,
+            renderIcon: (active: boolean) => (
+              <Settings size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
+            ),
+          },
+        ];
+
   return (
     <View style={{ flex: 1 }}>
-      <FadeSlideView key={`${tab}-${selectedRoomId ?? 'root'}`} style={{ flex: 1 }}>
-        {tab === 'home' && (
-          <HomeScreen
-            user={user}
-            rooms={rooms}
-            activePunishments={punishments}
-            simulating={simulating}
-            onCreateParty={handleQuickCreateParty}
-            onJoinParty={handleQuickJoinParty}
-            onSimulateRace={handleQuickSimulate}
-            onOpenRooms={() => setTab('rooms')}
-            onOpenRoom={(id) => {
-              setSelectedRoomId(id);
-              setTab('rooms');
-            }}
-            onOpenPunishments={() => setTab('penalties')}
-          />
-        )}
+      <FadeSlideView key={`${appMode}-${tab}-${selectedRoomId ?? 'root'}-${showOnlineSoloView ? 'solo' : 'main'}`} style={{ flex: 1 }}>
+        {tab === 'home' &&
+          (appMode === 'solo' || showOnlineSoloView ? (
+            <View style={{ flex: 1 }}>
+              {appMode === 'online' && showOnlineSoloView && (
+                <View style={{ paddingHorizontal: 18, paddingTop: 8 }}>
+                  <SpringButton
+                    style={[UI.pill, { alignSelf: 'flex-start' }]}
+                    onPress={() => setShowOnlineSoloView(false)}
+                  >
+                    <Text style={{ color: COLORS.mint, fontSize: 12, fontWeight: '800' }}>
+                      ← {t.race.backHome}
+                    </Text>
+                  </SpringButton>
+                </View>
+              )}
+              <SoloAlarmsScreen
+                user={soloUser ?? activeProfile!}
+                alarms={soloAlarms}
+                activePunishments={mergedPunishments}
+                isOfflineMode={appMode === 'solo'}
+                onOpenBuilder={() => setShowSoloBuilder(true)}
+                onToggleAlarm={handleToggleSoloAlarm}
+                onDeleteAlarm={handleDeleteSoloAlarm}
+                onTriggerAlarmNow={handleTriggerSoloNow}
+                onOpenPunishments={() => setTab('penalties')}
+                onSwitchOnline={() => {
+                  saveAppMode(null).catch(() => {});
+                  setAppMode('auth');
+                }}
+              />
+            </View>
+          ) : (
+            <HomeScreen
+              user={user!}
+              rooms={rooms}
+              activePunishments={mergedPunishments}
+              soloAlarmCount={soloAlarms.length}
+              simulating={simulating}
+              onCreateParty={handleQuickCreateParty}
+              onJoinParty={handleQuickJoinParty}
+              onSimulateRace={handleQuickSimulate}
+              onOpenRooms={() => setTab('rooms')}
+              onOpenRoom={(id) => {
+                setSelectedRoomId(id);
+                setTab('rooms');
+              }}
+              onOpenPunishments={() => setTab('penalties')}
+              onOpenSoloAlarms={() => setShowOnlineSoloView(true)}
+            />
+          ))}
 
-        {tab === 'rooms' &&
+        {appMode === 'online' &&
+          tab === 'rooms' &&
           (selectedRoomId ? (
             <RoomDetailScreen
               api={api}
-              user={user}
+              user={user!}
               roomId={selectedRoomId}
               onBack={() => {
                 setSelectedRoomId(null);
@@ -420,13 +660,22 @@ function WakeRaceShell() {
           ))}
 
         {tab === 'penalties' && (
-          <PunishmentsScreen api={api} punishments={punishments} onRefresh={refreshData} />
+          <PunishmentsScreen
+            api={api}
+            punishments={mergedPunishments}
+            onRedeemLocal={async (punishmentId) => {
+              const remaining = await redeemSoloPunishment(punishmentId);
+              setSoloPunishments(remaining);
+            }}
+            onRefresh={refreshData}
+          />
         )}
 
         {tab === 'settings' && (
           <SettingsScreen
             serverUrl={serverUrl}
-            username={user?.username ?? ''}
+            username={activeProfile?.username ?? 'solo_racer'}
+            isOfflineMode={appMode === 'solo'}
             onSaveServerUrl={(u) => {
               setServerUrl(u);
               AsyncStorage.setItem('wakerace_server_url', u).catch(() => {});
@@ -434,6 +683,8 @@ function WakeRaceShell() {
             onSignOut={() => {
               setToken(null);
               setUser(null);
+              saveAppMode(null).catch(() => {});
+              setAppMode('auth');
               AsyncStorage.removeItem('wakerace_token').catch(() => {});
             }}
           />
@@ -448,38 +699,9 @@ function WakeRaceShell() {
           onSelect={(key) => {
             setTab(key);
             if (key !== 'rooms') setSelectedRoomId(null);
+            if (key !== 'home') setShowOnlineSoloView(false);
           }}
-          items={[
-            {
-              key: 'home',
-              label: t.nav.home,
-              renderIcon: (active) => (
-                <Home size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
-              ),
-            },
-            {
-              key: 'rooms',
-              label: t.nav.rooms,
-              renderIcon: (active) => (
-                <Users size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
-              ),
-            },
-            {
-              key: 'penalties',
-              label: t.nav.punishments,
-              badge: punishments.length > 0,
-              renderIcon: (active) => (
-                <ShieldAlert size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
-              ),
-            },
-            {
-              key: 'settings',
-              label: t.nav.settings,
-              renderIcon: (active) => (
-                <Settings size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
-              ),
-            },
-          ]}
+          items={navItems}
         />
       </View>
 
@@ -494,6 +716,19 @@ function WakeRaceShell() {
             const rid = builderRoomId;
             setSelectedRoomId(null);
             setTimeout(() => setSelectedRoomId(rid), 10);
+          }}
+        />
+      )}
+
+      {showSoloBuilder && (
+        <AlarmBuilderModal
+          visible={showSoloBuilder}
+          roomId={SOLO_ROOM_ID}
+          localSoloMode
+          onSaveLocalAlarm={handleSaveLocalSoloAlarm}
+          onClose={() => setShowSoloBuilder(false)}
+          onSaved={() => {
+            refreshSoloState().catch(() => {});
           }}
         />
       )}

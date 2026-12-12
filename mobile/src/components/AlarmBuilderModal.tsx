@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -12,13 +12,19 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check, Plus, Trash2, Volume2, X } from 'lucide-react-native';
+import { Check, Music, Plus, Trash2, Volume2, X } from 'lucide-react-native';
 import { COLORS, UI } from '../theme';
 import { useI18n } from '../i18n';
 import { ApiClient } from '../lib/api';
 import { ALARM_SOUND_OPTIONS, playToneBurst } from '../lib/alarmAudio';
 import { formatMissionLabel } from '../lib/missionLabels';
-import { PRESET_BLOCKED_APPS, scheduleAlarm } from '../lib/nativeBlocker';
+import {
+  getDefaultAlarmRingtone,
+  pickSystemRingtone,
+  PRESET_BLOCKED_APPS,
+  scheduleAlarm,
+} from '../lib/nativeBlocker';
+import { SOLO_ROOM_ID } from '../lib/soloStore';
 import {
   AlarmSound,
   BlockDurationMode,
@@ -27,13 +33,16 @@ import {
   MissionStep,
   newUuid,
   PunishmentConfig,
+  SharedAlarm,
 } from '../lib/types';
 import { SpringButton } from './Motion';
 
 interface Props {
   visible: boolean;
-  api: ApiClient;
+  api?: ApiClient | null;
   roomId: string;
+  localSoloMode?: boolean;
+  onSaveLocalAlarm?: (alarm: SharedAlarm) => Promise<void>;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -133,13 +142,23 @@ const MISSION_TEMPLATES: { key: string; make: () => MissionConfig }[] = [
   { key: 'stroop_reflex', make: () => ({ type: 'stroop_reflex', target_correct: 5 }) },
 ];
 
-export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Props) {
+export function AlarmBuilderModal({
+  visible,
+  api,
+  roomId,
+  localSoloMode = false,
+  onSaveLocalAlarm,
+  onClose,
+  onSaved,
+}: Props) {
   const insets = useSafeAreaInsets();
   const { t, lang } = useI18n();
   const [title, setTitle] = useState('07:00 Morning Alarm');
   const [hourStr, setHourStr] = useState('07');
   const [minuteStr, setMinuteStr] = useState('00');
   const [sound, setSound] = useState<AlarmSound>('apple_radar');
+  const [systemRingtoneUri, setSystemRingtoneUri] = useState<string>('default');
+  const [systemRingtoneTitle, setSystemRingtoneTitle] = useState<string>('Phone Default Alarm');
   const [lockMins, setLockMins] = useState('30');
   const [timeoutMins, setTimeoutMins] = useState('15');
 
@@ -181,6 +200,18 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
   const [customDare, setCustomDare] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!visible) return;
+    getDefaultAlarmRingtone()
+      .then((info) => {
+        setSystemRingtoneUri((prev) => (prev && prev !== 'default' ? prev : info.uri));
+        setSystemRingtoneTitle((prev) =>
+          prev && prev !== 'Phone Default Alarm' ? prev : info.title
+        );
+      })
+      .catch(() => {});
+  }, [visible]);
 
   const toggleApp = (pkg: string) => {
     setSelectedApps((prev) =>
@@ -285,7 +316,49 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
       if (customDare.trim()) {
         punishments.push({ type: 'room_dare_debt', description: customDare.trim() });
       }
-      punishments.push({ type: 'points_penalty', elo_loss: 20, break_streak: true });
+      if (!localSoloMode) {
+        punishments.push({ type: 'points_penalty', elo_loss: 20, break_streak: true });
+      }
+
+      if (localSoloMode && onSaveLocalAlarm) {
+        const localAlarm: SharedAlarm = {
+          id: newUuid(),
+          room_id: SOLO_ROOM_ID,
+          title: title.trim() || 'WakeRace Solo Alarm',
+          hour,
+          minute,
+          repeat_days: [0, 1, 2, 3, 4, 5, 6],
+          timezone_mode: 'local_time',
+          enabled: true,
+          sound,
+          system_ringtone_uri: systemRingtoneUri,
+          system_ringtone_title: systemRingtoneTitle,
+          is_local_solo: true,
+          fade_in_secs: 15,
+          lock_window_minutes: Math.max(0, parseInt(lockMins, 10) || 0),
+          race_timeout_minutes: Math.max(1, parseInt(timeoutMins, 10) || 15),
+          wake_up_check_minutes: null,
+          missions,
+          loser_rule: { type: 'dnf_only' },
+          punishments,
+          created_at: new Date().toISOString(),
+        };
+        await scheduleAlarm(
+          localAlarm.id,
+          localAlarm.title,
+          localAlarm.hour,
+          localAlarm.minute,
+          localAlarm.system_ringtone_uri
+        ).catch(() => {});
+        await onSaveLocalAlarm(localAlarm);
+        onSaved();
+        onClose();
+        return;
+      }
+
+      if (!api) {
+        throw new Error('Server connection required for room alarms');
+      }
 
       const created = await api.createAlarm(roomId, {
         title: title.trim() || 'WakeRace Alarm',
@@ -302,7 +375,13 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
         loser_rule,
         punishments,
       });
-      await scheduleAlarm(created.id, created.title, created.hour, created.minute).catch(() => {});
+      await scheduleAlarm(
+        created.id,
+        created.title,
+        created.hour,
+        created.minute,
+        systemRingtoneUri
+      ).catch(() => {});
       onSaved();
       onClose();
     } catch (e: any) {
@@ -335,7 +414,9 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
     <Modal visible={visible} animationType="slide" transparent={false}>
       <View style={[styles.screen, modalSafeStyle]}>
         <View style={styles.header}>
-          <Text style={styles.headerTitle}>{t.builder.title}</Text>
+          <Text style={styles.headerTitle}>
+            {localSoloMode ? t.builder.soloTitle : t.builder.title}
+          </Text>
           <SpringButton style={UI.pill} onPress={onClose}>
             <X size={18} color={COLORS.text} />
           </SpringButton>
@@ -362,6 +443,39 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
               keyboardType="numeric"
               maxLength={2}
             />
+          </View>
+
+          <View
+            style={[
+              UI.cardElevated,
+              { borderColor: 'rgba(46, 229, 181, 0.35)', gap: 8, marginTop: 4 },
+            ]}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Music size={16} color={COLORS.mint} />
+              <Text style={{ color: COLORS.text, fontWeight: '800', fontSize: 13, flex: 1 }}>
+                {t.builder.phoneRingtoneTitle}
+              </Text>
+            </View>
+            <Text style={{ color: COLORS.textMuted, fontSize: 12 }}>
+              {t.builder.phoneRingtoneSub}
+            </Text>
+            <Text style={{ color: COLORS.mint, fontSize: 13, fontWeight: '900' }}>
+              ♪ {systemRingtoneTitle || t.builder.defaultPhoneRingtone}
+            </Text>
+            <SpringButton
+              style={[UI.secondaryBtn, { paddingVertical: 10 }]}
+              onPress={async () => {
+                const picked = await pickSystemRingtone(systemRingtoneUri);
+                if (picked) {
+                  setSystemRingtoneUri(picked.uri);
+                  setSystemRingtoneTitle(picked.title);
+                }
+              }}
+            >
+              <Music size={14} color={COLORS.text} />
+              <Text style={UI.secondaryBtnText}>{t.builder.pickRingtoneBtn}</Text>
+            </SpringButton>
           </View>
 
           <Text style={styles.label}>{t.builder.soundLabel}</Text>
@@ -451,26 +565,30 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
             </View>
           ))}
 
-          <Text style={styles.sectionTitle}>{t.builder.loserRuleTitle}</Text>
-          <View style={{ gap: 6 }}>
-            {(
-              [
-                ['smart_group_size', t.builder.loserSmart],
-                ['fixed_bottom_n', t.builder.loserBottomN],
-                ['dnf_only', t.builder.loserDnf],
-                ['trailing_winner', t.builder.loserTrailing],
-              ] as const
-            ).map(([k, lbl]) => (
-              <SpringButton
-                key={k}
-                style={[styles.radioRow, loserRuleType === k && styles.radioRowActive]}
-                onPress={() => setLoserRuleType(k)}
-              >
-                <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: '700' }}>{lbl}</Text>
-                {loserRuleType === k && <Check size={16} color={COLORS.mint} />}
-              </SpringButton>
-            ))}
-          </View>
+          {!localSoloMode && (
+            <>
+              <Text style={styles.sectionTitle}>{t.builder.loserRuleTitle}</Text>
+              <View style={{ gap: 6 }}>
+                {(
+                  [
+                    ['smart_group_size', t.builder.loserSmart],
+                    ['fixed_bottom_n', t.builder.loserBottomN],
+                    ['dnf_only', t.builder.loserDnf],
+                    ['trailing_winner', t.builder.loserTrailing],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <SpringButton
+                    key={k}
+                    style={[styles.radioRow, loserRuleType === k && styles.radioRowActive]}
+                    onPress={() => setLoserRuleType(k)}
+                  >
+                    <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: '700' }}>{lbl}</Text>
+                    {loserRuleType === k && <Check size={16} color={COLORS.mint} />}
+                  </SpringButton>
+                ))}
+              </View>
+            </>
+          )}
 
           <Text style={styles.sectionTitle}>{t.builder.punishmentsTitle}</Text>
 
@@ -655,7 +773,9 @@ export function AlarmBuilderModal({ visible, api, roomId, onClose, onSaved }: Pr
             {saving ? (
               <ActivityIndicator color="#FFFFFF" />
             ) : (
-              <Text style={UI.primaryBtnText}>{t.builder.saveAlarm}</Text>
+              <Text style={UI.primaryBtnText}>
+                {localSoloMode ? t.builder.saveSoloAlarm : t.builder.saveAlarm}
+              </Text>
             )}
           </SpringButton>
         </ScrollView>

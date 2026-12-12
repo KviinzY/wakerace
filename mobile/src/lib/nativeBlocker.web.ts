@@ -28,11 +28,38 @@ export const PRESET_BLOCKED_APPS: NativeAppInfo[] = [
   { displayName: 'Brawl Stars', packageId: 'com.supercell.brawlstars', category: 'Games' },
 ];
 
+export interface SystemRingtoneInfo {
+  uri: string;
+  title: string;
+}
+
+export async function getDefaultAlarmRingtone(): Promise<SystemRingtoneInfo> {
+  return { uri: 'default', title: 'Phone Default Alarm' };
+}
+
+export async function pickSystemRingtone(
+  _currentUri?: string | null
+): Promise<SystemRingtoneInfo | null> {
+  return null;
+}
+
 export async function scheduleAlarm(
   _alarmId: string,
   _title: string,
   _hour: number,
-  _minute: number
+  _minute: number,
+  _ringtoneUri?: string | null
+): Promise<boolean> {
+  return true;
+}
+
+export async function cancelAlarm(_alarmId: string): Promise<boolean> {
+  return true;
+}
+
+export async function startAlarmRinging(
+  _title: string,
+  _ringtoneUri?: string | null
 ): Promise<boolean> {
   return true;
 }

@@ -1,5 +1,6 @@
 package app.wakerace.mobile.wakerace
 
+import android.app.Activity
 import android.app.AlarmManager
 import android.app.AppOpsManager
 import android.app.PendingIntent
@@ -7,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -14,6 +16,7 @@ import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -28,14 +31,126 @@ import java.util.Calendar
 class WakeRaceBlockerModule(private val reactCtx: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactCtx) {
 
+    companion object {
+        private const val RINGTONE_PICKER_REQ = 7331
+    }
+
+    private var ringtonePromise: Promise? = null
+
+    private val activityListener = object : BaseActivityEventListener() {
+        override fun onActivityResult(
+            activity: Activity,
+            requestCode: Int,
+            resultCode: Int,
+            data: Intent?
+        ) {
+            if (requestCode != RINGTONE_PICKER_REQ) return
+            val promise = ringtonePromise ?: return
+            ringtonePromise = null
+
+            if (resultCode != Activity.RESULT_OK) {
+                promise.resolve(null)
+                return
+            }
+
+            val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            }
+
+            if (uri == null) {
+                promise.resolve(null)
+                return
+            }
+
+            val title = try {
+                RingtoneManager.getRingtone(reactCtx, uri)?.getTitle(reactCtx)
+                    ?: "Phone Alarm Sound"
+            } catch (_: Exception) {
+                "Phone Alarm Sound"
+            }
+            val map = Arguments.createMap()
+            map.putString("uri", uri.toString())
+            map.putString("title", title)
+            promise.resolve(map)
+        }
+    }
+
+    init {
+        reactCtx.addActivityEventListener(activityListener)
+    }
+
     override fun getName(): String = "WakeRaceBlocker"
 
     @ReactMethod
-    fun scheduleAlarm(alarmId: String, title: String, hour: Int, minute: Int, promise: Promise) {
+    fun getDefaultAlarmRingtone(promise: Promise) {
+        val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val title = try {
+            if (defaultUri != null) {
+                RingtoneManager.getRingtone(reactCtx, defaultUri)?.getTitle(reactCtx)
+            } else null
+        } catch (_: Exception) {
+            null
+        } ?: "Phone Default Alarm"
+        val map = Arguments.createMap()
+        map.putString("uri", defaultUri?.toString() ?: "default")
+        map.putString("title", title)
+        promise.resolve(map)
+    }
+
+    @ReactMethod
+    fun pickSystemRingtone(currentUri: String?, promise: Promise) {
+        val activity = reactCtx.currentActivity
+        if (activity == null) {
+            promise.reject("NO_ACTIVITY", "No active Android activity available")
+            return
+        }
+        ringtonePromise?.resolve(null)
+        ringtonePromise = promise
+
+        val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        val existingUri = currentUri?.takeIf { it.isNotBlank() && it != "default" }?.let {
+            try {
+                Uri.parse(it)
+            } catch (_: Exception) {
+                defaultUri
+            }
+        } ?: defaultUri
+
+        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose Phone Alarm Sound")
+            if (defaultUri != null) {
+                putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, defaultUri)
+            }
+            if (existingUri != null) {
+                putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+            }
+        }
+        activity.startActivityForResult(intent, RINGTONE_PICKER_REQ)
+    }
+
+    @ReactMethod
+    fun scheduleAlarm(
+        alarmId: String,
+        title: String,
+        hour: Int,
+        minute: Int,
+        ringtoneUri: String?,
+        promise: Promise
+    ) {
         val am = reactCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = Intent(reactCtx, AlarmReceiver::class.java).apply {
             putExtra("alarmId", alarmId)
             putExtra("title", title)
+            if (!ringtoneUri.isNullOrBlank()) {
+                putExtra("ringtoneUri", ringtoneUri)
+            }
         }
         val pi = PendingIntent.getBroadcast(
             reactCtx,
@@ -51,6 +166,33 @@ class WakeRaceBlockerModule(private val reactCtx: ReactApplicationContext) :
             if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
         }
         am.setAlarmClock(AlarmManager.AlarmClockInfo(cal.timeInMillis, pi), pi)
+        promise.resolve(true)
+    }
+
+    @ReactMethod
+    fun cancelAlarm(alarmId: String, promise: Promise) {
+        val am = reactCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(reactCtx, AlarmReceiver::class.java)
+        val pi = PendingIntent.getBroadcast(
+            reactCtx,
+            alarmId.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        am.cancel(pi)
+        pi.cancel()
+        promise.resolve(true)
+    }
+
+    @ReactMethod
+    fun startAlarmRinging(title: String, ringtoneUri: String?, promise: Promise) {
+        val svc = Intent(reactCtx, AlarmSoundService::class.java).apply {
+            putExtra("title", title)
+            if (!ringtoneUri.isNullOrBlank()) {
+                putExtra("ringtoneUri", ringtoneUri)
+            }
+        }
+        ContextCompat.startForegroundService(reactCtx, svc)
         promise.resolve(true)
     }
 

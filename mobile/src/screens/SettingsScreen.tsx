@@ -14,13 +14,20 @@ import { FadeSlideView, SlidingTabBar, SpringButton } from '../components/Motion
 interface Props {
   serverUrl: string;
   username: string;
+  isOfflineMode?: boolean;
   onSaveServerUrl: (url: string) => void;
   onSignOut: () => void;
 }
 
 const WEB_APP_URL = 'https://kviinzy.github.io/wakerace/';
 
-export function SettingsScreen({ serverUrl, username, onSaveServerUrl, onSignOut }: Props) {
+export function SettingsScreen({
+  serverUrl,
+  username,
+  isOfflineMode = false,
+  onSaveServerUrl,
+  onSignOut,
+}: Props) {
   const { t, lang, setLang } = useI18n();
   const [url, setUrl] = useState(serverUrl);
   const [savedMsg, setSavedMsg] = useState(false);
@@ -200,9 +207,11 @@ export function SettingsScreen({ serverUrl, username, onSaveServerUrl, onSignOut
         )}
       </FadeSlideView>
 
-      <SpringButton style={UI.dangerBtn} onPress={onSignOut}>
-        <LogOut size={16} color={COLORS.crimson} />
-        <Text style={{ color: COLORS.crimson, fontWeight: '800' }}>{t.settings.signOut}</Text>
+      <SpringButton style={isOfflineMode ? UI.secondaryBtn : UI.dangerBtn} onPress={onSignOut}>
+        <LogOut size={16} color={isOfflineMode ? COLORS.text : COLORS.crimson} />
+        <Text style={{ color: isOfflineMode ? COLORS.text : COLORS.crimson, fontWeight: '800' }}>
+          {isOfflineMode ? t.solo.switchOnlineBtn : t.settings.signOut}
+        </Text>
       </SpringButton>
     </ScrollView>
   );

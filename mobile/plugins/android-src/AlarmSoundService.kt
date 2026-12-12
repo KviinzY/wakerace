@@ -18,6 +18,7 @@ class AlarmSoundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val title = intent?.getStringExtra("title") ?: "WakeRace Alarm"
+        val ringtoneUriExtra = intent?.getStringExtra("ringtoneUri")
         val channelId = "wakerace_alarm_channel"
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
@@ -39,22 +40,47 @@ class AlarmSoundService : Service() {
             .build()
         startForeground(7001, notif)
         try {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            mediaPlayer = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                setDataSource(applicationContext, uri)
-                isLooping = true
-                prepare()
-                start()
-            }
+            mediaPlayer?.stop()
+            mediaPlayer?.release()
         } catch (_: Exception) {}
+        mediaPlayer = null
+
+        val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val parsedUri = ringtoneUriExtra?.takeIf { it.isNotBlank() && it != "default" }?.let {
+            try {
+                android.net.Uri.parse(it)
+            } catch (_: Exception) {
+                null
+            }
+        }
+        val targetUri = parsedUri ?: defaultUri
+        try {
+            startAlarmPlayback(targetUri)
+        } catch (_: Exception) {
+            if (defaultUri != null && targetUri != defaultUri) {
+                try {
+                    startAlarmPlayback(defaultUri)
+                } catch (_: Exception) {}
+            }
+        }
         return START_STICKY
+    }
+
+    private fun startAlarmPlayback(uri: android.net.Uri?) {
+        if (uri == null) return
+        mediaPlayer = MediaPlayer().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            setDataSource(applicationContext, uri)
+            isLooping = true
+            prepare()
+            start()
+        }
     }
 
     override fun onDestroy() {

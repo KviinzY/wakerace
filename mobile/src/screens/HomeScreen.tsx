@@ -21,6 +21,7 @@ interface Props {
   user: UserProfile;
   rooms: RoomSummary[];
   activePunishments: ActivePunishment[];
+  soloAlarmCount?: number;
   simulating: boolean;
   onCreateParty: () => Promise<void>;
   onJoinParty: (code: string) => Promise<void>;
@@ -28,12 +29,14 @@ interface Props {
   onOpenRooms: () => void;
   onOpenRoom: (roomId: string) => void;
   onOpenPunishments: () => void;
+  onOpenSoloAlarms?: () => void;
 }
 
 export function HomeScreen({
   user,
   rooms,
   activePunishments,
+  soloAlarmCount = 0,
   simulating,
   onCreateParty,
   onJoinParty,
@@ -41,6 +44,7 @@ export function HomeScreen({
   onOpenRooms,
   onOpenRoom,
   onOpenPunishments,
+  onOpenSoloAlarms,
 }: Props) {
   const { t } = useI18n();
   const [lobbyPlayers, setLobbyPlayers] = useState(4);
@@ -241,6 +245,30 @@ export function HomeScreen({
           </Text>
         </SpringButton>
       </FadeSlideView>
+
+      {onOpenSoloAlarms && (
+        <FadeSlideView delay={140}>
+          <SpringButton style={UI.card} onPress={onOpenSoloAlarms}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <View
+                style={[
+                  styles.iconCircle,
+                  { backgroundColor: COLORS.mintSoft, borderColor: 'rgba(46,229,181,0.35)' },
+                ]}
+              >
+                <AlarmClock size={18} color={COLORS.mint} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>
+                  {t.solo.openSoloCardTitle} ({soloAlarmCount})
+                </Text>
+                <Text style={styles.cardSub}>{t.solo.openSoloCardSub}</Text>
+              </View>
+              <ChevronRight size={18} color={COLORS.mint} />
+            </View>
+          </SpringButton>
+        </FadeSlideView>
+      )}
 
       <FadeSlideView delay={160} style={{ gap: 10 }}>
         <View style={styles.sectionHeader}>

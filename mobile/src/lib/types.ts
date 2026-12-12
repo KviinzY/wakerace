@@ -181,6 +181,9 @@ export interface SharedAlarm {
   timezone_mode: TimezoneMode;
   enabled: boolean;
   sound: AlarmSound;
+  system_ringtone_uri?: string | null;
+  system_ringtone_title?: string | null;
+  is_local_solo?: boolean;
   fade_in_secs: number;
   lock_window_minutes: number;
   race_timeout_minutes: number;

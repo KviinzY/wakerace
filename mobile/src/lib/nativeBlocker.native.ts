@@ -45,15 +45,43 @@ function loadIosDeviceActivity(): any | null {
   }
 }
 
+export interface SystemRingtoneInfo {
+  uri: string;
+  title: string;
+}
+
+export async function getDefaultAlarmRingtone(): Promise<SystemRingtoneInfo> {
+  try {
+    if (Platform.OS === 'android' && AndroidBlocker?.getDefaultAlarmRingtone) {
+      const res = await AndroidBlocker.getDefaultAlarmRingtone();
+      if (res?.uri) return { uri: String(res.uri), title: String(res.title || 'Phone Default Alarm') };
+    }
+  } catch {}
+  return { uri: 'default', title: 'Phone Default Alarm' };
+}
+
+export async function pickSystemRingtone(
+  currentUri?: string | null
+): Promise<SystemRingtoneInfo | null> {
+  try {
+    if (Platform.OS === 'android' && AndroidBlocker?.pickSystemRingtone) {
+      const res = await AndroidBlocker.pickSystemRingtone(currentUri ?? null);
+      if (res?.uri) return { uri: String(res.uri), title: String(res.title || 'Phone Alarm Sound') };
+    }
+  } catch {}
+  return null;
+}
+
 export async function scheduleAlarm(
   alarmId: string,
   title: string,
   hour: number,
-  minute: number
+  minute: number,
+  ringtoneUri?: string | null
 ): Promise<boolean> {
   try {
     if (Platform.OS === 'android' && AndroidBlocker?.scheduleAlarm) {
-      await AndroidBlocker.scheduleAlarm(alarmId, title, hour, minute);
+      await AndroidBlocker.scheduleAlarm(alarmId, title, hour, minute, ringtoneUri ?? null);
       return true;
     }
     await Notifications.scheduleNotificationAsync({
@@ -69,6 +97,32 @@ export async function scheduleAlarm(
       },
     });
     return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function cancelAlarm(alarmId: string): Promise<boolean> {
+  try {
+    if (Platform.OS === 'android' && AndroidBlocker?.cancelAlarm) {
+      await AndroidBlocker.cancelAlarm(alarmId);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function startAlarmRinging(
+  title: string,
+  ringtoneUri?: string | null
+): Promise<boolean> {
+  try {
+    if (Platform.OS === 'android' && AndroidBlocker?.startAlarmRinging) {
+      await AndroidBlocker.startAlarmRinging(title, ringtoneUri ?? null);
+      return true;
+    }
+    return false;
   } catch {
     return false;
   }

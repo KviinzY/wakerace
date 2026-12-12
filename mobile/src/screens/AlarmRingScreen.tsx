@@ -4,7 +4,7 @@ import { AlarmClock, BellOff } from 'lucide-react-native';
 import { COLORS, UI } from '../theme';
 import { useI18n } from '../i18n';
 import { startAlarmLoop, stopAlarmLoop } from '../lib/alarmAudio';
-import { stopAlarmRinging, triggerHaptic } from '../lib/nativeBlocker';
+import { startAlarmRinging, stopAlarmRinging, triggerHaptic } from '../lib/nativeBlocker';
 import { SharedAlarm } from '../lib/types';
 import { FadeSlideView, SpringButton } from '../components/Motion';
 
@@ -18,7 +18,11 @@ export function AlarmRingScreen({ alarm, onDismiss }: Props) {
   const pulse = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    startAlarmLoop(alarm.sound, alarm.fade_in_secs);
+    if (Platform.OS === 'android') {
+      void startAlarmRinging(alarm.title, alarm.system_ringtone_uri);
+    } else {
+      startAlarmLoop(alarm.sound, alarm.fade_in_secs);
+    }
     triggerHaptic('heavy');
 
     const anim = Animated.loop(
@@ -40,6 +44,9 @@ export function AlarmRingScreen({ alarm, onDismiss }: Props) {
     return () => {
       anim.stop();
       stopAlarmLoop();
+      if (Platform.OS === 'android') {
+        void stopAlarmRinging();
+      }
     };
   }, [alarm]);
 
