@@ -28,14 +28,17 @@ export interface PoseTrackerState {
   reps: number;
   holdMs: number;
   armingMs: number;
+  missingMs: number;
   phaseFrames: number;
   lastTimestampMs: number | null;
   repStartMs: number | null;
   downEnteredMs: number | null;
   lastRepAtMs: number | null;
   baselineShoulderY: number | null;
+  baselineShoulderX: number | null;
   baselineNoseY: number | null;
   baselineArmHeight: number | null;
+  baselineTorsoH: number | null;
   baselineHipY: number | null;
   baselineWrist: { x: number; y: number } | null;
   baselineLeftWrist: { x: number; y: number } | null;
@@ -53,14 +56,17 @@ export function createInitialPoseState(): PoseTrackerState {
     reps: 0,
     holdMs: 0,
     armingMs: 0,
+    missingMs: 0,
     phaseFrames: 0,
     lastTimestampMs: null,
     repStartMs: null,
     downEnteredMs: null,
     lastRepAtMs: null,
     baselineShoulderY: null,
+    baselineShoulderX: null,
     baselineNoseY: null,
     baselineArmHeight: null,
+    baselineTorsoH: null,
     baselineHipY: null,
     baselineWrist: null,
     baselineLeftWrist: null,
@@ -86,48 +92,50 @@ function dist2D(a: { x: number; y: number }, b: { x: number; y: number }): numbe
 }
 
 /**
- * Requires explicit visibility >= minVis (missing visibility defaults to 0!)
- * AND strictly inside normalized camera bounds [0.01, 0.99] so hallucinated
- * off-screen MediaPipe limbs are always rejected.
+ * Checks landmark visibility with relaxed edge bounds [-0.05..1.08] so
+ * deep reps touching the bottom edge of the camera never randomly drop out.
  */
-export function isJointVisible(pt: Landmark2D | undefined, minVis = 0.65): pt is Landmark2D {
+export function isJointVisible(pt: Landmark2D | undefined, minVis = 0.5): pt is Landmark2D {
   if (!pt) return false;
   const vis = pt.visibility ?? 0;
-  return vis >= minVis && pt.x >= 0.01 && pt.x <= 0.99 && pt.y >= 0.01 && pt.y <= 0.99;
+  return vis >= minVis && pt.x >= -0.05 && pt.x <= 1.05 && pt.y >= -0.05 && pt.y <= 1.08;
 }
 
-export interface SideJoints {
+export interface UpperSideJoints {
   shoulder: Landmark2D;
   elbow: Landmark2D;
-  wrist: Landmark2D;
   hip: Landmark2D;
-  knee: Landmark2D;
-  ankle: Landmark2D;
+  wrist: Landmark2D | null;
+  knee: Landmark2D | null;
+  ankle: Landmark2D | null;
 }
 
-function pickBestSide(landmarks: Landmark2D[], minVis = 0.72): SideJoints | null {
-  const leftIdx = [11, 13, 15, 23, 25, 27] as const;
-  const rightIdx = [12, 14, 16, 24, 26, 28] as const;
+function pickBestUpperSide(landmarks: Landmark2D[], minVis = 0.45): UpperSideJoints | null {
+  const leftReq = [11, 13, 23] as const;
+  const rightReq = [12, 14, 24] as const;
 
-  const leftOk = leftIdx.every((i) => isJointVisible(landmarks[i], minVis));
-  const rightOk = rightIdx.every((i) => isJointVisible(landmarks[i], minVis));
+  const leftOk = leftReq.every((i) => isJointVisible(landmarks[i], minVis));
+  const rightOk = rightReq.every((i) => isJointVisible(landmarks[i], minVis));
 
-  const minLeft = leftOk
-    ? Math.min(...leftIdx.map((i) => landmarks[i].visibility ?? 0))
-    : -1;
-  const minRight = rightOk
-    ? Math.min(...rightIdx.map((i) => landmarks[i].visibility ?? 0))
-    : -1;
+  const minLeft = leftOk ? Math.min(...leftReq.map((i) => landmarks[i].visibility ?? 0)) : -1;
+  const minRight = rightOk ? Math.min(...rightReq.map((i) => landmarks[i].visibility ?? 0)) : -1;
 
   if (!leftOk && !rightOk) return null;
-  const idx = minRight >= minLeft ? rightIdx : leftIdx;
+  const useRight = minRight >= minLeft;
+  const s = landmarks[useRight ? 12 : 11];
+  const e = landmarks[useRight ? 14 : 13];
+  const w = landmarks[useRight ? 16 : 15];
+  const h = landmarks[useRight ? 24 : 23];
+  const k = landmarks[useRight ? 26 : 25];
+  const a = landmarks[useRight ? 28 : 27];
+
   return {
-    shoulder: landmarks[idx[0]],
-    elbow: landmarks[idx[1]],
-    wrist: landmarks[idx[2]],
-    hip: landmarks[idx[3]],
-    knee: landmarks[idx[4]],
-    ankle: landmarks[idx[5]],
+    shoulder: s,
+    elbow: e,
+    hip: h,
+    wrist: isJointVisible(w, minVis) ? w : null,
+    knee: isJointVisible(k, minVis) ? k : null,
+    ankle: isJointVisible(a, minVis) ? a : null,
   };
 }
 
@@ -143,25 +151,32 @@ function smoothLandmarks(prev: Landmark2D[] | null, raw: Landmark2D[]): Landmark
   }));
 }
 
-function disarm(
-  next: PoseTrackerState,
-  feedbackCode: PoseFeedbackCode,
-  resetSmooth = false
-): PoseTrackerState {
+function clearBaselines(next: PoseTrackerState): void {
   next.phase = 'disarmed';
-  next.viewMode = 'none';
   next.armingMs = 0;
   next.phaseFrames = 0;
   next.repStartMs = null;
   next.downEnteredMs = null;
   next.baselineShoulderY = null;
+  next.baselineShoulderX = null;
   next.baselineNoseY = null;
   next.baselineArmHeight = null;
+  next.baselineTorsoH = null;
   next.baselineHipY = null;
   next.baselineWrist = null;
   next.baselineLeftWrist = null;
   next.baselineRightWrist = null;
   next.baselineAnkle = null;
+}
+
+function disarm(
+  next: PoseTrackerState,
+  feedbackCode: PoseFeedbackCode,
+  resetSmooth = false
+): PoseTrackerState {
+  clearBaselines(next);
+  next.viewMode = 'none';
+  next.missingMs = 0;
   next.isAligned = false;
   next.feedbackCode = feedbackCode;
   if (resetSmooth) next.smoothedLandmarks = null;
@@ -169,8 +184,28 @@ function disarm(
 }
 
 /**
- * Strict anti-cheat pose tracker for pushups, squats, situps, jumping_jacks, and plank_seconds.
- * Designed so holding/shaking the phone near your face or sitting in a chair NEVER counts reps.
+ * Preserves active 'up'/'down' tracking across up to 450ms of brief joint occlusion
+ * (e.g., elbows/wrists dipping behind knees or near the bottom edge of the camera).
+ */
+function holdOrDisarm(
+  prev: PoseTrackerState,
+  next: PoseTrackerState,
+  dt: number,
+  feedbackCode: PoseFeedbackCode
+): PoseTrackerState {
+  if ((prev.phase === 'up' || prev.phase === 'down') && prev.missingMs + dt < 450) {
+    next.missingMs = prev.missingMs + dt;
+    next.feedbackCode = prev.phase === 'down' ? 'push_up' : prev.feedbackCode;
+    return next;
+  }
+  return disarm(next, feedbackCode);
+}
+
+/**
+ * Adaptive anti-cheat pose tracker for pushups, plank_seconds, chair_dips,
+ * squats, situps, and jumping_jacks. Supports deep reps, partial-body close-up framing,
+ * occluded front-facing wrists (for chair dips), and brief frame occlusion grace,
+ * while strictly rejecting phone shaking and wrong postures.
  */
 export function stepPoseTracker(
   prev: PoseTrackerState,
@@ -189,63 +224,69 @@ export function stepPoseTracker(
     return disarm(next, 'camera_moving', true);
   }
 
-  if (rawLandmarks.length < 29) {
-    return disarm(next, 'body_not_visible');
+  if (rawLandmarks.length < 25) {
+    return holdOrDisarm(prev, next, dt, 'body_not_visible');
   }
 
   const landmarks = smoothLandmarks(prev.smoothedLandmarks, rawLandmarks);
   next.smoothedLandmarks = landmarks;
+  const isArmed = prev.phase === 'up' || prev.phase === 'down';
 
+  // =========================================================================
+  // PUSH-UPS & PLANK (3-Tier Adaptive: Side, Front-Full, Front-Partial)
+  // =========================================================================
   if (exercise === 'pushups' || exercise === 'plank_seconds') {
     const nose = landmarks[0];
-    const noseOk = isJointVisible(nose, 0.6);
+    const noseOk = isJointVisible(nose, 0.45);
 
-    // 1. Try Side-Profile Mode first (full body head-to-ankles horizontal across frame)
-    const side = pickBestSide(landmarks, 0.65);
-    if (noseOk && side) {
+    // Tier 1: True Side-Profile (ankles optional when only one shoulder faces cam, or full horizontal body)
+    const lS = landmarks[11];
+    const rS = landmarks[12];
+    const bothShouldersWideFront =
+      isJointVisible(lS, 0.42) &&
+      isJointVisible(rS, 0.42) &&
+      Math.abs(lS.x - rS.x) >= 0.14 &&
+      Math.abs(lS.y - rS.y) <= Math.max(0.14, Math.abs(lS.x - rS.x) * 0.50);
+    const frontSW = bothShouldersWideFront ? Math.abs(lS.x - rS.x) : 0;
+
+    const side = pickBestUpperSide(landmarks, 0.45);
+    const hasHorizontalAnkle =
+      !!side?.ankle && Math.abs(side.shoulder.x - side.ankle.x) > Math.max(0.24, frontSW * 1.12);
+
+    if (noseOk && side && (!bothShouldersWideFront || hasHorizontalAnkle)) {
       const { shoulder, elbow, wrist, hip, ankle } = side;
-      const dxFull = Math.abs(shoulder.x - ankle.x);
-      const dyFull = Math.abs(shoulder.y - ankle.y);
       const dxTorso = Math.abs(shoulder.x - hip.x);
       const dyTorso = Math.abs(shoulder.y - hip.y);
+      const torsoHorizontal = dxTorso > dyTorso * 0.85;
 
-      const isHorizontal = dxFull > dyFull * 1.12 && dxTorso > dyTorso * 1.02;
-      const handsBelowShoulders = wrist.y > shoulder.y + 0.04;
+      let fullHorizontalOk = torsoHorizontal;
+      if (ankle) {
+        const dxFull = Math.abs(shoulder.x - ankle.x);
+        const dyFull = Math.abs(shoulder.y - ankle.y);
+        fullHorizontalOk =
+          torsoHorizontal &&
+          dxFull > dyFull * 0.95 &&
+          calculateAngleDeg(shoulder, hip, ankle) >= 132;
+      }
 
-      if (isHorizontal && handsBelowShoulders) {
-        const bodyLine = calculateAngleDeg(shoulder, hip, ankle);
-        if (bodyLine < 142) {
-          return disarm(next, 'straighten_body');
-        }
+      // Only require hands visually below shoulders while arming; at deep bottom, shoulder drops below wrist!
+      const wristArmOk = !wrist || isArmed || wrist.y > shoulder.y + 0.03;
 
+      if (fullHorizontalOk && wristArmOk && (wrist !== null || isArmed)) {
         if (prev.viewMode === 'front') {
-          next.phase = 'disarmed';
-          next.armingMs = 0;
-          next.phaseFrames = 0;
-          next.repStartMs = null;
-          next.downEnteredMs = null;
-          next.baselineShoulderY = null;
-          next.baselineNoseY = null;
-          next.baselineArmHeight = null;
-          next.baselineLeftWrist = null;
-          next.baselineRightWrist = null;
+          clearBaselines(next);
         }
 
-        if (
-          (next.phase === 'up' || next.phase === 'down') &&
-          prev.baselineWrist &&
-          prev.baselineAnkle
-        ) {
-          if (
-            dist2D(wrist, prev.baselineWrist) > 0.11 ||
-            dist2D(ankle, prev.baselineAnkle) > 0.11
-          ) {
-            return disarm(next, 'camera_moving', true);
-          }
+        if (isArmed && wrist && prev.baselineWrist && dist2D(wrist, prev.baselineWrist) > 0.11) {
+          return disarm(next, 'camera_moving', true);
+        }
+        if (isArmed && ankle && prev.baselineAnkle && dist2D(ankle, prev.baselineAnkle) > 0.11) {
+          return disarm(next, 'camera_moving', true);
         }
 
         next.viewMode = 'side';
         next.isAligned = true;
+        next.missingMs = 0;
 
         if (exercise === 'plank_seconds') {
           if (next.phase === 'disarmed' || next.phase === 'arming') {
@@ -253,10 +294,10 @@ export function stepPoseTracker(
             next.phase = 'arming';
             next.armingMs = armMs;
             next.feedbackCode = 'hold_to_arm';
-            if (armMs >= 550) {
+            if (armMs >= 400) {
               next.phase = 'up';
-              next.baselineWrist = { x: wrist.x, y: wrist.y };
-              next.baselineAnkle = { x: ankle.x, y: ankle.y };
+              next.baselineWrist = wrist ? { x: wrist.x, y: wrist.y } : null;
+              next.baselineAnkle = ankle ? { x: ankle.x, y: ankle.y } : null;
               next.feedbackCode = 'ready_go_down';
             }
           } else {
@@ -267,87 +308,89 @@ export function stepPoseTracker(
           return next;
         }
 
-        const elbowAngle = calculateAngleDeg(shoulder, elbow, wrist);
-        const torsoLen = Math.max(0.12, dist2D(shoulder, hip));
-        const minDrop = Math.max(0.05, torsoLen * 0.18);
+        const activeWrist = wrist ?? prev.baselineWrist;
+        if (activeWrist) {
+          const elbowAngle = calculateAngleDeg(shoulder, elbow, activeWrist);
+          const torsoLen = Math.max(0.12, dist2D(shoulder, hip));
+          const minDrop = Math.max(0.04, torsoLen * 0.16);
 
-        if (next.phase === 'disarmed' || next.phase === 'arming') {
-          if (elbowAngle >= 148) {
-            const armMs = next.armingMs + dt;
-            next.phase = 'arming';
-            next.armingMs = armMs;
-            next.feedbackCode = 'hold_to_arm';
-            if (armMs >= 550) {
-              next.phase = 'up';
-              next.phaseFrames = 0;
-              next.baselineShoulderY = shoulder.y;
-              next.baselineWrist = { x: wrist.x, y: wrist.y };
-              next.baselineAnkle = { x: ankle.x, y: ankle.y };
-              next.feedbackCode = 'ready_go_down';
+          if (next.phase === 'disarmed' || next.phase === 'arming') {
+            if (elbowAngle >= 138) {
+              const armMs = next.armingMs + dt;
+              next.phase = 'arming';
+              next.armingMs = armMs;
+              next.feedbackCode = 'hold_to_arm';
+              if (armMs >= 400) {
+                next.phase = 'up';
+                next.phaseFrames = 0;
+                next.baselineShoulderY = shoulder.y;
+                next.baselineWrist = wrist ? { x: wrist.x, y: wrist.y } : null;
+                next.baselineAnkle = ankle ? { x: ankle.x, y: ankle.y } : null;
+                next.feedbackCode = 'ready_go_down';
+              }
+            } else {
+              next.phase = 'arming';
+              next.armingMs = 0;
+              next.feedbackCode = 'straighten_body';
             }
-          } else {
-            next.phase = 'arming';
-            next.armingMs = 0;
-            next.feedbackCode = 'straighten_body';
+            return next;
           }
-          return next;
-        }
 
-        const baseY = prev.baselineShoulderY ?? shoulder.y;
-        const dropY = shoulder.y - baseY;
+          const baseY = prev.baselineShoulderY ?? shoulder.y;
+          const dropY = shoulder.y - baseY;
+          const deepBottom = elbowAngle <= 112 || shoulder.y >= activeWrist.y - 0.05;
 
-        if (next.phase === 'up') {
-          if (elbowAngle <= 95 && dropY >= minDrop) {
+          if (next.phase === 'up') {
+            if (deepBottom && dropY >= minDrop) {
+              const frames = prev.phaseFrames + 1;
+              next.phaseFrames = frames;
+              next.repStartMs = prev.repStartMs ?? timestampMs;
+              if (frames >= 2) {
+                next.phase = 'down';
+                next.phaseFrames = 0;
+                next.downEnteredMs = timestampMs;
+                next.feedbackCode = 'push_up';
+              } else {
+                next.feedbackCode = 'go_lower';
+              }
+            } else {
+              next.phaseFrames = 0;
+              next.repStartMs = elbowAngle < 134 ? (prev.repStartMs ?? timestampMs) : null;
+              next.feedbackCode = elbowAngle < 134 ? 'go_lower' : 'ready_go_down';
+            }
+            return next;
+          }
+
+          const returnedHigh = shoulder.y <= baseY + minDrop * 0.52;
+          if (elbowAngle >= 138 && returnedHigh) {
             const frames = prev.phaseFrames + 1;
             next.phaseFrames = frames;
-            next.repStartMs = prev.repStartMs ?? timestampMs;
-            if (frames >= 2) {
-              next.phase = 'down';
+            const repElapsed = timestampMs - (prev.repStartMs ?? timestampMs);
+            const downElapsed = timestampMs - (prev.downEnteredMs ?? timestampMs);
+            const sinceLastRep =
+              prev.lastRepAtMs !== null ? timestampMs - prev.lastRepAtMs : Number.POSITIVE_INFINITY;
+            if (frames >= 2 && repElapsed >= 450 && downElapsed >= 90 && sinceLastRep >= 300) {
+              next.phase = 'up';
               next.phaseFrames = 0;
-              next.downEnteredMs = timestampMs;
-              next.feedbackCode = 'push_up';
+              next.reps += 1;
+              next.repStartMs = null;
+              next.downEnteredMs = null;
+              next.lastRepAtMs = timestampMs;
+              next.baselineShoulderY = baseY * 0.65 + shoulder.y * 0.35;
+              next.feedbackCode = 'rep_counted';
             } else {
-              next.feedbackCode = 'go_lower';
+              next.feedbackCode = 'push_up';
             }
           } else {
             next.phaseFrames = 0;
-            next.repStartMs = elbowAngle < 142 ? (prev.repStartMs ?? timestampMs) : null;
-            next.feedbackCode = elbowAngle < 142 ? 'go_lower' : 'ready_go_down';
+            next.feedbackCode = 'push_up';
           }
           return next;
         }
-
-        // next.phase === 'down'
-        const returnedHigh = shoulder.y <= baseY + minDrop * 0.48;
-        if (elbowAngle >= 148 && returnedHigh) {
-          const frames = prev.phaseFrames + 1;
-          next.phaseFrames = frames;
-          const repElapsed = timestampMs - (prev.repStartMs ?? timestampMs);
-          const downElapsed = timestampMs - (prev.downEnteredMs ?? timestampMs);
-          const sinceLastRep =
-            prev.lastRepAtMs !== null ? timestampMs - prev.lastRepAtMs : Number.POSITIVE_INFINITY;
-
-          if (frames >= 2 && repElapsed >= 600 && downElapsed >= 120 && sinceLastRep >= 380) {
-            next.phase = 'up';
-            next.phaseFrames = 0;
-            next.reps += 1;
-            next.repStartMs = null;
-            next.downEnteredMs = null;
-            next.lastRepAtMs = timestampMs;
-            next.baselineShoulderY = baseY * 0.6 + shoulder.y * 0.4;
-            next.feedbackCode = 'rep_counted';
-          } else {
-            next.feedbackCode = 'push_up';
-          }
-        } else {
-          next.phaseFrames = 0;
-          next.feedbackCode = 'push_up';
-        }
-        return next;
       }
     }
 
-    // 2. Automatic Front-Facing Bilateral Mode (ankles/knees may be occluded behind torso)
+    // Check upright sitting/standing rejection before front-facing tiers
     const lShoulder = landmarks[11];
     const rShoulder = landmarks[12];
     const lElbow = landmarks[13];
@@ -355,83 +398,209 @@ export function stepPoseTracker(
     const lWrist = landmarks[15];
     const rWrist = landmarks[16];
 
-    const frontVisible =
-      noseOk &&
-      isJointVisible(lShoulder, 0.58) &&
-      isJointVisible(rShoulder, 0.58) &&
-      isJointVisible(lElbow, 0.58) &&
-      isJointVisible(rElbow, 0.58) &&
-      isJointVisible(lWrist, 0.58) &&
-      isJointVisible(rWrist, 0.58);
+    const shouldersOk =
+      noseOk && isJointVisible(lShoulder, 0.42) && isJointVisible(rShoulder, 0.42);
+    const elbowsOk = isJointVisible(lElbow, 0.42) && isJointVisible(rElbow, 0.42);
+    const wristsOk = isJointVisible(lWrist, 0.42) && isJointVisible(rWrist, 0.42);
 
-    if (!frontVisible) {
-      return disarm(next, 'body_not_visible');
+    if (!shouldersOk || !elbowsOk) {
+      return holdOrDisarm(prev, next, dt, 'body_not_visible');
     }
 
     const avgShoulderY = (lShoulder.y + rShoulder.y) / 2;
+    const avgShoulderX = (lShoulder.x + rShoulder.x) / 2;
     const avgElbowY = (lElbow.y + rElbow.y) / 2;
-    const avgWristY = (lWrist.y + rWrist.y) / 2;
     const shoulderWidth = Math.abs(lShoulder.x - rShoulder.x);
-    const wristSpread = Math.abs(lWrist.x - rWrist.x);
-    const armHeight = avgWristY - avgShoulderY;
 
     const shouldersLevel =
-      shoulderWidth >= 0.1 &&
-      Math.abs(lShoulder.y - rShoulder.y) <= Math.max(0.12, shoulderWidth * 0.48);
-    const wristsPlantedLevel =
-      wristSpread >= shoulderWidth * 0.65 &&
-      Math.abs(lWrist.y - rWrist.y) <= 0.13 &&
-      avgWristY > avgShoulderY + 0.06 &&
-      lWrist.y > lShoulder.y + 0.03 &&
-      rWrist.y > rShoulder.y + 0.03;
+      shoulderWidth >= 0.10 &&
+      Math.abs(lShoulder.y - rShoulder.y) <= Math.max(0.14, shoulderWidth * 0.50);
 
-    // Block upright sitting or standing in front of camera
     let verticalTorso = false;
-    if (isJointVisible(landmarks[23], 0.55) && isJointVisible(landmarks[24], 0.55)) {
+    if (isJointVisible(landmarks[23], 0.50) && isJointVisible(landmarks[24], 0.50)) {
       const avgHipY = (landmarks[23].y + landmarks[24].y) / 2;
       if (avgHipY - avgShoulderY > Math.max(0.22, shoulderWidth * 0.95)) {
         verticalTorso = true;
       }
     }
-    if (isJointVisible(landmarks[27], 0.55) && isJointVisible(landmarks[28], 0.55)) {
+    if (wristsOk && isJointVisible(landmarks[27], 0.50) && isJointVisible(landmarks[28], 0.50)) {
+      const avgWristY = (lWrist.y + rWrist.y) / 2;
       const avgAnkleY = (landmarks[27].y + landmarks[28].y) / 2;
-      if (avgAnkleY > avgWristY + 0.15) {
+      if (avgAnkleY > avgWristY + 0.16) {
         verticalTorso = true;
       }
     }
 
-    if (!shouldersLevel || !wristsPlantedLevel || verticalTorso) {
+    if (!shouldersLevel || verticalTorso) {
       return disarm(next, 'get_horizontal');
     }
 
-    if (prev.viewMode === 'side') {
-      next.phase = 'disarmed';
-      next.armingMs = 0;
-      next.phaseFrames = 0;
-      next.repStartMs = null;
-      next.downEnteredMs = null;
-      next.baselineShoulderY = null;
-      next.baselineNoseY = null;
-      next.baselineArmHeight = null;
-      next.baselineWrist = null;
-      next.baselineAnkle = null;
-    }
+    // Tier 2: Front Bilateral with Visible Wrists
+    if (wristsOk) {
+      const avgWristY = (lWrist.y + rWrist.y) / 2;
+      const wristSpread = Math.abs(lWrist.x - rWrist.x);
+      const armHeight = avgWristY - avgShoulderY;
 
-    if (
-      (next.phase === 'up' || next.phase === 'down') &&
-      prev.baselineLeftWrist &&
-      prev.baselineRightWrist
-    ) {
+      // Only require wrists cleanly below shoulders while ARMING — never disarm when going chest-to-floor!
+      const wristsPlantedForArm =
+        wristSpread >= shoulderWidth * 0.55 &&
+        Math.abs(lWrist.y - rWrist.y) <= 0.15 &&
+        avgWristY > avgShoulderY + 0.04;
+
+      if (!isArmed && !wristsPlantedForArm) {
+        return disarm(next, 'get_horizontal');
+      }
+
+      if (prev.viewMode === 'side') {
+        clearBaselines(next);
+      }
+
       if (
-        dist2D(lWrist, prev.baselineLeftWrist) > 0.11 ||
-        dist2D(rWrist, prev.baselineRightWrist) > 0.11
+        isArmed &&
+        prev.baselineLeftWrist &&
+        prev.baselineRightWrist &&
+        (dist2D(lWrist, prev.baselineLeftWrist) > 0.11 ||
+          dist2D(rWrist, prev.baselineRightWrist) > 0.11)
       ) {
         return disarm(next, 'camera_moving', true);
       }
+
+      next.viewMode = 'front';
+      next.isAligned = true;
+      next.missingMs = 0;
+
+      if (exercise === 'plank_seconds') {
+        if (next.phase === 'disarmed' || next.phase === 'arming') {
+          const armMs = next.armingMs + dt;
+          next.phase = 'arming';
+          next.armingMs = armMs;
+          next.feedbackCode = 'hold_to_arm';
+          if (armMs >= 400) {
+            next.phase = 'up';
+            next.baselineLeftWrist = { x: lWrist.x, y: lWrist.y };
+            next.baselineRightWrist = { x: rWrist.x, y: rWrist.y };
+            next.feedbackCode = 'ready_go_down';
+          }
+        } else {
+          next.holdMs += dt;
+          next.reps = Math.floor(next.holdMs / 1000);
+          next.feedbackCode = 'ready_go_down';
+        }
+        return next;
+      }
+
+      if (next.phase === 'disarmed' || next.phase === 'arming') {
+        if (armHeight >= 0.10) {
+          const armMs = next.armingMs + dt;
+          next.phase = 'arming';
+          next.armingMs = armMs;
+          next.feedbackCode = 'hold_to_arm';
+          if (armMs >= 400) {
+            next.phase = 'up';
+            next.phaseFrames = 0;
+            next.baselineShoulderY = avgShoulderY;
+            next.baselineShoulderX = avgShoulderX;
+            next.baselineNoseY = nose.y;
+            next.baselineArmHeight = armHeight;
+            next.baselineLeftWrist = { x: lWrist.x, y: lWrist.y };
+            next.baselineRightWrist = { x: rWrist.x, y: rWrist.y };
+            next.feedbackCode = 'ready_go_down';
+          }
+        } else {
+          next.phase = 'arming';
+          next.armingMs = 0;
+          next.feedbackCode = 'straighten_body';
+        }
+        return next;
+      }
+
+      const baseShoulderY = prev.baselineShoulderY ?? avgShoulderY;
+      const baseNoseY = prev.baselineNoseY ?? nose.y;
+      const baseArmH = Math.max(0.11, prev.baselineArmHeight ?? armHeight);
+      const shoulderDrop = avgShoulderY - baseShoulderY;
+      const noseDrop = nose.y - baseNoseY;
+      const minDrop = Math.max(0.045, baseArmH * 0.28);
+      const minNoseDrop = Math.max(0.035, baseArmH * 0.22);
+
+      const leftElbowAngle = calculateAngleDeg(lShoulder, lElbow, lWrist);
+      const rightElbowAngle = calculateAngleDeg(rShoulder, rElbow, rWrist);
+      const deepOrBent =
+        Math.min(leftElbowAngle, rightElbowAngle) <= 138 ||
+        avgShoulderY >= avgElbowY - 0.05 ||
+        avgShoulderY >= avgWristY - 0.06;
+
+      if (next.phase === 'up') {
+        if (shoulderDrop >= minDrop && noseDrop >= minNoseDrop && deepOrBent) {
+          const frames = prev.phaseFrames + 1;
+          next.phaseFrames = frames;
+          next.repStartMs = prev.repStartMs ?? timestampMs;
+          if (frames >= 2) {
+            next.phase = 'down';
+            next.phaseFrames = 0;
+            next.downEnteredMs = timestampMs;
+            next.feedbackCode = 'push_up';
+          } else {
+            next.feedbackCode = 'go_lower';
+          }
+        } else {
+          next.phaseFrames = 0;
+          const lowering = shoulderDrop >= minDrop * 0.35;
+          next.repStartMs = lowering ? (prev.repStartMs ?? timestampMs) : null;
+          next.feedbackCode = lowering ? 'go_lower' : 'ready_go_down';
+        }
+        return next;
+      }
+
+      const returnedHigh =
+        avgShoulderY <= baseShoulderY + minDrop * 0.52 &&
+        nose.y <= baseNoseY + minNoseDrop * 0.58;
+      if (returnedHigh) {
+        const frames = prev.phaseFrames + 1;
+        next.phaseFrames = frames;
+        const repElapsed = timestampMs - (prev.repStartMs ?? timestampMs);
+        const downElapsed = timestampMs - (prev.downEnteredMs ?? timestampMs);
+        const sinceLastRep =
+          prev.lastRepAtMs !== null ? timestampMs - prev.lastRepAtMs : Number.POSITIVE_INFINITY;
+        if (frames >= 2 && repElapsed >= 450 && downElapsed >= 90 && sinceLastRep >= 300) {
+          next.phase = 'up';
+          next.phaseFrames = 0;
+          next.reps += 1;
+          next.repStartMs = null;
+          next.downEnteredMs = null;
+          next.lastRepAtMs = timestampMs;
+          next.baselineShoulderY = baseShoulderY * 0.65 + avgShoulderY * 0.35;
+          next.baselineNoseY = baseNoseY * 0.65 + nose.y * 0.35;
+          next.feedbackCode = 'rep_counted';
+        } else {
+          next.feedbackCode = 'push_up';
+        }
+      } else {
+        next.phaseFrames = 0;
+        next.feedbackCode = 'push_up';
+      }
+      return next;
+    }
+
+    // Tier 3: Close-Range Partial-Body Front Push-ups (wrists/ankles off bottom edge)
+    if (shoulderWidth < 0.14) {
+      return holdOrDisarm(prev, next, dt, 'body_not_visible');
+    }
+
+    if (prev.viewMode === 'side') {
+      clearBaselines(next);
+    }
+
+    if (
+      isArmed &&
+      prev.baselineShoulderX !== null &&
+      Math.abs(avgShoulderX - prev.baselineShoulderX) > 0.16
+    ) {
+      return disarm(next, 'camera_moving', true);
     }
 
     next.viewMode = 'front';
     next.isAligned = true;
+    next.missingMs = 0;
 
     if (exercise === 'plank_seconds') {
       if (next.phase === 'disarmed' || next.phase === 'arming') {
@@ -439,10 +608,9 @@ export function stepPoseTracker(
         next.phase = 'arming';
         next.armingMs = armMs;
         next.feedbackCode = 'hold_to_arm';
-        if (armMs >= 500) {
+        if (armMs >= 400) {
           next.phase = 'up';
-          next.baselineLeftWrist = { x: lWrist.x, y: lWrist.y };
-          next.baselineRightWrist = { x: rWrist.x, y: rWrist.y };
+          next.baselineShoulderX = avgShoulderX;
           next.feedbackCode = 'ready_go_down';
         }
       } else {
@@ -453,46 +621,37 @@ export function stepPoseTracker(
       return next;
     }
 
-    // Front-facing pushup state machine
     if (next.phase === 'disarmed' || next.phase === 'arming') {
-      if (armHeight >= 0.12) {
+      if (avgElbowY >= avgShoulderY + 0.02) {
         const armMs = next.armingMs + dt;
         next.phase = 'arming';
         next.armingMs = armMs;
         next.feedbackCode = 'hold_to_arm';
-        if (armMs >= 500) {
+        if (armMs >= 400) {
           next.phase = 'up';
           next.phaseFrames = 0;
           next.baselineShoulderY = avgShoulderY;
+          next.baselineShoulderX = avgShoulderX;
           next.baselineNoseY = nose.y;
-          next.baselineArmHeight = armHeight;
-          next.baselineLeftWrist = { x: lWrist.x, y: lWrist.y };
-          next.baselineRightWrist = { x: rWrist.x, y: rWrist.y };
           next.feedbackCode = 'ready_go_down';
         }
       } else {
         next.phase = 'arming';
         next.armingMs = 0;
-        next.feedbackCode = 'straighten_body';
+        next.feedbackCode = 'get_horizontal';
       }
       return next;
     }
 
-    const baseShoulderY = prev.baselineShoulderY ?? avgShoulderY;
-    const baseNoseY = prev.baselineNoseY ?? nose.y;
-    const baseArmH = Math.max(0.12, prev.baselineArmHeight ?? armHeight);
-    const shoulderDrop = avgShoulderY - baseShoulderY;
-    const noseDrop = nose.y - baseNoseY;
-    const minDrop = Math.max(0.05, baseArmH * 0.32);
-    const minNoseDrop = Math.max(0.04, baseArmH * 0.25);
-
-    const leftElbowAngle = calculateAngleDeg(lShoulder, lElbow, lWrist);
-    const rightElbowAngle = calculateAngleDeg(rShoulder, rElbow, rWrist);
-    const elbowsBent =
-      Math.min(leftElbowAngle, rightElbowAngle) <= 135 || avgShoulderY >= avgElbowY - 0.05;
+    const baseSY = prev.baselineShoulderY ?? avgShoulderY;
+    const baseNY = prev.baselineNoseY ?? nose.y;
+    const minDrop = Math.max(0.075, shoulderWidth * 0.24);
+    const minNoseDrop = Math.max(0.065, shoulderWidth * 0.20);
+    const shoulderDrop = avgShoulderY - baseSY;
+    const noseDrop = nose.y - baseNY;
 
     if (next.phase === 'up') {
-      if (shoulderDrop >= minDrop && noseDrop >= minNoseDrop && elbowsBent) {
+      if (shoulderDrop >= minDrop && noseDrop >= minNoseDrop) {
         const frames = prev.phaseFrames + 1;
         next.phaseFrames = frames;
         next.repStartMs = prev.repStartMs ?? timestampMs;
@@ -513,26 +672,22 @@ export function stepPoseTracker(
       return next;
     }
 
-    // next.phase === 'down'
-    const returnedHigh =
-      avgShoulderY <= baseShoulderY + minDrop * 0.48 && nose.y <= baseNoseY + minNoseDrop * 0.55;
-    if (returnedHigh) {
+    if (avgShoulderY <= baseSY + minDrop * 0.50 && nose.y <= baseNY + minNoseDrop * 0.55) {
       const frames = prev.phaseFrames + 1;
       next.phaseFrames = frames;
       const repElapsed = timestampMs - (prev.repStartMs ?? timestampMs);
       const downElapsed = timestampMs - (prev.downEnteredMs ?? timestampMs);
       const sinceLastRep =
         prev.lastRepAtMs !== null ? timestampMs - prev.lastRepAtMs : Number.POSITIVE_INFINITY;
-
-      if (frames >= 2 && repElapsed >= 550 && downElapsed >= 120 && sinceLastRep >= 380) {
+      if (frames >= 2 && repElapsed >= 450 && downElapsed >= 90 && sinceLastRep >= 300) {
         next.phase = 'up';
         next.phaseFrames = 0;
         next.reps += 1;
         next.repStartMs = null;
         next.downEnteredMs = null;
         next.lastRepAtMs = timestampMs;
-        next.baselineShoulderY = baseShoulderY * 0.65 + avgShoulderY * 0.35;
-        next.baselineNoseY = baseNoseY * 0.65 + nose.y * 0.35;
+        next.baselineShoulderY = baseSY * 0.65 + avgShoulderY * 0.35;
+        next.baselineNoseY = baseNY * 0.65 + nose.y * 0.35;
         next.feedbackCode = 'rep_counted';
       } else {
         next.feedbackCode = 'push_up';
@@ -544,47 +699,47 @@ export function stepPoseTracker(
     return next;
   }
 
+  // =========================================================================
+  // CHAIR DIPS (Side + True Front-View Occluded-Wrist Support)
+  // =========================================================================
   if (exercise === 'chair_dips') {
     const nose = landmarks[0];
-    const side = pickBestSide(landmarks, 0.62);
-    if (side) {
-      const { shoulder, elbow, wrist, hip, knee } = side;
-      const handsAnchoredBelowShoulders = wrist.y > shoulder.y + 0.06;
-      const hipsBelowShoulders = hip.y > shoulder.y + 0.08;
-      const kneeVisible = isJointVisible(knee, 0.55);
+    const lS = landmarks[11];
+    const rS = landmarks[12];
+    const wideFrontDips =
+      isJointVisible(lS, 0.42) &&
+      isJointVisible(rS, 0.42) &&
+      Math.abs(lS.x - rS.x) >= 0.12 &&
+      Math.abs(lS.y - rS.y) <= Math.max(0.12, Math.abs(lS.x - rS.x) * 0.48);
 
-      if (handsAnchoredBelowShoulders && hipsBelowShoulders && kneeVisible) {
-        if (prev.viewMode === 'front') {
-          next.phase = 'disarmed';
-          next.armingMs = 0;
-          next.phaseFrames = 0;
-          next.repStartMs = null;
-          next.downEnteredMs = null;
-          next.baselineShoulderY = null;
-          next.baselineHipY = null;
-          next.baselineLeftWrist = null;
-          next.baselineRightWrist = null;
-        }
+    const side = pickBestUpperSide(landmarks, 0.45);
+    if (!wideFrontDips && side && side.wrist) {
+      const { shoulder, elbow, wrist, hip } = side;
+      const handsArmOk = isArmed || wrist.y > shoulder.y + 0.04;
+      const hipsBelowShoulders = hip.y > shoulder.y + 0.06;
 
-        if ((prev.phase === 'up' || prev.phase === 'down') && prev.baselineWrist) {
-          if (dist2D(wrist, prev.baselineWrist) > 0.11) {
-            return disarm(next, 'camera_moving', true);
-          }
+      if (handsArmOk && hipsBelowShoulders) {
+        if (prev.viewMode === 'front') clearBaselines(next);
+
+        if (isArmed && prev.baselineWrist && dist2D(wrist, prev.baselineWrist) > 0.11) {
+          return disarm(next, 'camera_moving', true);
         }
 
         next.viewMode = 'side';
         next.isAligned = true;
+        next.missingMs = 0;
+
         const elbowAngle = calculateAngleDeg(shoulder, elbow, wrist);
         const torsoLen = Math.max(0.14, dist2D(shoulder, hip));
-        const minDrop = Math.max(0.045, torsoLen * 0.22);
+        const minDrop = Math.max(0.04, torsoLen * 0.18);
 
         if (prev.phase === 'disarmed' || prev.phase === 'arming') {
-          if (elbowAngle >= 145) {
+          if (elbowAngle >= 138) {
             const armMs = prev.armingMs + dt;
             next.phase = 'arming';
             next.armingMs = armMs;
             next.feedbackCode = 'hold_to_arm';
-            if (armMs >= 500) {
+            if (armMs >= 400) {
               next.phase = 'up';
               next.phaseFrames = 0;
               next.baselineShoulderY = shoulder.y;
@@ -606,7 +761,11 @@ export function stepPoseTracker(
         const hipDrop = hip.y - baseHip;
 
         if (prev.phase === 'up') {
-          if (elbowAngle <= 108 && shoulderDrop >= minDrop && hipDrop >= minDrop * 0.8) {
+          if (
+            (elbowAngle <= 118 || shoulderDrop >= minDrop * 1.15) &&
+            shoulderDrop >= minDrop &&
+            hipDrop >= minDrop * 0.7
+          ) {
             const frames = prev.phaseFrames + 1;
             next.phaseFrames = frames;
             next.repStartMs = prev.repStartMs ?? timestampMs;
@@ -620,17 +779,16 @@ export function stepPoseTracker(
             }
           } else {
             next.phaseFrames = 0;
-            next.repStartMs = elbowAngle < 138 ? (prev.repStartMs ?? timestampMs) : null;
-            next.feedbackCode = elbowAngle < 138 ? 'go_lower' : 'ready_go_down';
+            next.repStartMs = elbowAngle < 134 ? (prev.repStartMs ?? timestampMs) : null;
+            next.feedbackCode = elbowAngle < 134 ? 'go_lower' : 'ready_go_down';
           }
           return next;
         }
 
-        // prev.phase === 'down'
         if (
-          elbowAngle >= 145 &&
-          shoulder.y <= baseShoulder + minDrop * 0.45 &&
-          hip.y <= baseHip + minDrop * 0.5
+          elbowAngle >= 138 &&
+          shoulder.y <= baseShoulder + minDrop * 0.50 &&
+          hip.y <= baseHip + minDrop * 0.55
         ) {
           const frames = prev.phaseFrames + 1;
           next.phaseFrames = frames;
@@ -638,7 +796,7 @@ export function stepPoseTracker(
           const downElapsed = timestampMs - (prev.downEnteredMs ?? timestampMs);
           const sinceLastRep =
             prev.lastRepAtMs !== null ? timestampMs - prev.lastRepAtMs : Number.POSITIVE_INFINITY;
-          if (frames >= 2 && repElapsed >= 550 && downElapsed >= 120 && sinceLastRep >= 380) {
+          if (frames >= 2 && repElapsed >= 450 && downElapsed >= 90 && sinceLastRep >= 300) {
             next.phase = 'up';
             next.phaseFrames = 0;
             next.reps += 1;
@@ -659,109 +817,100 @@ export function stepPoseTracker(
       }
     }
 
-    // Front-facing Chair Dips fallback
+    // Front-Facing Chair Dips (wrists & elbows can be occluded behind torso/hips!)
     const lShoulder = landmarks[11];
     const rShoulder = landmarks[12];
-    const lElbow = landmarks[13];
-    const rElbow = landmarks[14];
-    const lWrist = landmarks[15];
-    const rWrist = landmarks[16];
     const lHip = landmarks[23];
     const rHip = landmarks[24];
 
-    const frontReady =
-      isJointVisible(nose, 0.58) &&
-      isJointVisible(lShoulder, 0.58) &&
-      isJointVisible(rShoulder, 0.58) &&
-      isJointVisible(lElbow, 0.58) &&
-      isJointVisible(rElbow, 0.58) &&
-      isJointVisible(lWrist, 0.58) &&
-      isJointVisible(rWrist, 0.58) &&
-      isJointVisible(lHip, 0.58) &&
-      isJointVisible(rHip, 0.58);
+    const frontCoreReady =
+      isJointVisible(nose, 0.42) &&
+      isJointVisible(lShoulder, 0.42) &&
+      isJointVisible(rShoulder, 0.42) &&
+      isJointVisible(lHip, 0.42) &&
+      isJointVisible(rHip, 0.42);
 
-    if (!frontReady) {
-      return disarm(next, 'body_not_visible');
+    if (!frontCoreReady) {
+      return holdOrDisarm(prev, next, dt, 'body_not_visible');
     }
 
     const avgShoulderY = (lShoulder.y + rShoulder.y) / 2;
-    const avgElbowY = (lElbow.y + rElbow.y) / 2;
-    const avgWristY = (lWrist.y + rWrist.y) / 2;
+    const avgShoulderX = (lShoulder.x + rShoulder.x) / 2;
     const avgHipY = (lHip.y + rHip.y) / 2;
     const shoulderWidth = Math.abs(lShoulder.x - rShoulder.x);
-    const armHeight = avgWristY - avgShoulderY;
+    const torsoH = avgHipY - avgShoulderY;
 
     const levelShoulders =
-      shoulderWidth >= 0.08 && Math.abs(lShoulder.y - rShoulder.y) <= Math.max(0.12, shoulderWidth * 0.48);
-    const handsBelowShoulders = avgWristY > avgShoulderY + 0.08;
-    const hipsBelowShoulders = avgHipY > avgShoulderY + 0.08;
-
-    if (!levelShoulders || !handsBelowShoulders || !hipsBelowShoulders) {
+      shoulderWidth >= 0.07 &&
+      Math.abs(lShoulder.y - rShoulder.y) <= Math.max(0.14, shoulderWidth * 0.52);
+    if (!levelShoulders || torsoH <= 0.07) {
       return disarm(next, 'stand_upright');
     }
 
-    if (prev.viewMode === 'side') {
-      next.phase = 'disarmed';
-      next.armingMs = 0;
-      next.phaseFrames = 0;
-      next.repStartMs = null;
-      next.downEnteredMs = null;
-      next.baselineShoulderY = null;
-      next.baselineHipY = null;
-      next.baselineArmHeight = null;
-      next.baselineWrist = null;
+    const lWrist = landmarks[15];
+    const rWrist = landmarks[16];
+    const wristsVisible = isJointVisible(lWrist, 0.50) && isJointVisible(rWrist, 0.50);
+    if (!isArmed && wristsVisible && (lWrist.y + rWrist.y) / 2 <= avgShoulderY + 0.03) {
+      return disarm(next, 'stand_upright');
     }
 
-    if ((prev.phase === 'up' || prev.phase === 'down') && prev.baselineLeftWrist && prev.baselineRightWrist) {
-      if (
-        dist2D(lWrist, prev.baselineLeftWrist) > 0.11 ||
-        dist2D(rWrist, prev.baselineRightWrist) > 0.11
-      ) {
-        return disarm(next, 'camera_moving', true);
-      }
+    if (prev.viewMode === 'side') clearBaselines(next);
+
+    if (
+      isArmed &&
+      wristsVisible &&
+      prev.baselineLeftWrist &&
+      prev.baselineRightWrist &&
+      (dist2D(lWrist, prev.baselineLeftWrist) > 0.11 ||
+        dist2D(rWrist, prev.baselineRightWrist) > 0.11)
+    ) {
+      return disarm(next, 'camera_moving', true);
+    }
+
+    if (
+      isArmed &&
+      prev.baselineShoulderX !== null &&
+      Math.abs(avgShoulderX - prev.baselineShoulderX) > 0.16
+    ) {
+      return disarm(next, 'camera_moving', true);
     }
 
     next.viewMode = 'front';
     next.isAligned = true;
+    next.missingMs = 0;
 
     if (prev.phase === 'disarmed' || prev.phase === 'arming') {
-      if (armHeight >= 0.11) {
-        const armMs = prev.armingMs + dt;
-        next.phase = 'arming';
-        next.armingMs = armMs;
-        next.feedbackCode = 'hold_to_arm';
-        if (armMs >= 500) {
-          next.phase = 'up';
-          next.phaseFrames = 0;
-          next.baselineShoulderY = avgShoulderY;
-          next.baselineHipY = avgHipY;
-          next.baselineArmHeight = armHeight;
-          next.baselineLeftWrist = { x: lWrist.x, y: lWrist.y };
-          next.baselineRightWrist = { x: rWrist.x, y: rWrist.y };
-          next.feedbackCode = 'ready_go_down';
-        }
-      } else {
-        next.phase = 'arming';
-        next.armingMs = 0;
-        next.feedbackCode = 'straighten_body';
+      const armMs = prev.armingMs + dt;
+      next.phase = 'arming';
+      next.armingMs = armMs;
+      next.feedbackCode = 'hold_to_arm';
+      if (armMs >= 400) {
+        next.phase = 'up';
+        next.phaseFrames = 0;
+        next.baselineShoulderY = avgShoulderY;
+        next.baselineShoulderX = avgShoulderX;
+        next.baselineHipY = avgHipY;
+        next.baselineNoseY = nose.y;
+        next.baselineTorsoH = torsoH;
+        next.baselineLeftWrist = wristsVisible ? { x: lWrist.x, y: lWrist.y } : null;
+        next.baselineRightWrist = wristsVisible ? { x: rWrist.x, y: rWrist.y } : null;
+        next.feedbackCode = 'ready_go_down';
       }
       return next;
     }
 
     const baseShoulderY = prev.baselineShoulderY ?? avgShoulderY;
     const baseHipY = prev.baselineHipY ?? avgHipY;
-    const baseArmH = Math.max(0.11, prev.baselineArmHeight ?? armHeight);
+    const baseNoseY = prev.baselineNoseY ?? nose.y;
+    const baseTorsoH = Math.max(0.14, prev.baselineTorsoH ?? torsoH);
+    const minDrop = Math.max(0.04, baseTorsoH * 0.18);
+
     const shoulderDrop = avgShoulderY - baseShoulderY;
     const hipDrop = avgHipY - baseHipY;
-    const minDrop = Math.max(0.045, baseArmH * 0.28);
-    const minHipDrop = Math.max(0.04, baseArmH * 0.24);
-    const leftElbowAngle = calculateAngleDeg(lShoulder, lElbow, lWrist);
-    const rightElbowAngle = calculateAngleDeg(rShoulder, rElbow, rWrist);
-    const elbowsBent =
-      Math.min(leftElbowAngle, rightElbowAngle) <= 135 || avgShoulderY >= avgElbowY - 0.05;
+    const noseDrop = nose.y - baseNoseY;
 
     if (prev.phase === 'up') {
-      if (shoulderDrop >= minDrop && hipDrop >= minHipDrop && elbowsBent) {
+      if (shoulderDrop >= minDrop && hipDrop >= minDrop * 0.72 && noseDrop >= minDrop * 0.60) {
         const frames = prev.phaseFrames + 1;
         next.phaseFrames = frames;
         next.repStartMs = prev.repStartMs ?? timestampMs;
@@ -775,23 +924,21 @@ export function stepPoseTracker(
         }
       } else {
         next.phaseFrames = 0;
-        next.repStartMs = shoulderDrop >= minDrop * 0.35 ? (prev.repStartMs ?? timestampMs) : null;
-        next.feedbackCode = shoulderDrop >= minDrop * 0.35 ? 'go_lower' : 'ready_go_down';
+        const lowering = shoulderDrop >= minDrop * 0.35;
+        next.repStartMs = lowering ? (prev.repStartMs ?? timestampMs) : null;
+        next.feedbackCode = lowering ? 'go_lower' : 'ready_go_down';
       }
       return next;
     }
 
-    if (
-      avgShoulderY <= baseShoulderY + minDrop * 0.48 &&
-      avgHipY <= baseHipY + minHipDrop * 0.55
-    ) {
+    if (avgShoulderY <= baseShoulderY + minDrop * 0.50 && avgHipY <= baseHipY + minDrop * 0.55) {
       const frames = prev.phaseFrames + 1;
       next.phaseFrames = frames;
       const repElapsed = timestampMs - (prev.repStartMs ?? timestampMs);
       const downElapsed = timestampMs - (prev.downEnteredMs ?? timestampMs);
       const sinceLastRep =
         prev.lastRepAtMs !== null ? timestampMs - prev.lastRepAtMs : Number.POSITIVE_INFINITY;
-      if (frames >= 2 && repElapsed >= 550 && downElapsed >= 120 && sinceLastRep >= 380) {
+      if (frames >= 2 && repElapsed >= 450 && downElapsed >= 90 && sinceLastRep >= 300) {
         next.phase = 'up';
         next.phaseFrames = 0;
         next.reps += 1;
@@ -800,6 +947,7 @@ export function stepPoseTracker(
         next.lastRepAtMs = timestampMs;
         next.baselineShoulderY = baseShoulderY * 0.65 + avgShoulderY * 0.35;
         next.baselineHipY = baseHipY * 0.65 + avgHipY * 0.35;
+        next.baselineNoseY = baseNoseY * 0.65 + nose.y * 0.35;
         next.feedbackCode = 'rep_counted';
       } else {
         next.feedbackCode = 'push_up';
@@ -811,53 +959,161 @@ export function stepPoseTracker(
     return next;
   }
 
+  // =========================================================================
+  // SQUATS (Side + Front-Facing Partial-Ankle Support)
+  // =========================================================================
   if (exercise === 'squats') {
-    const side = pickBestSide(landmarks, 0.72);
-    if (!side) return disarm(next, 'body_not_visible');
+    const side = pickBestUpperSide(landmarks, 0.45);
+    if (side && side.knee && side.ankle) {
+      const { shoulder, hip, knee, ankle } = side;
+      const upright = hip.y > shoulder.y + 0.08 && ankle.y > knee.y + 0.04;
+      if (!upright) return disarm(next, 'stand_upright');
 
-    const { shoulder, hip, knee, ankle } = side;
-    const upright = hip.y > shoulder.y + 0.1 && ankle.y > knee.y + 0.06;
-    if (!upright) return disarm(next, 'stand_upright');
-
-    if ((prev.phase === 'up' || prev.phase === 'down') && prev.baselineAnkle) {
-      if (dist2D(ankle, prev.baselineAnkle) > 0.11) {
+      if (isArmed && prev.baselineAnkle && dist2D(ankle, prev.baselineAnkle) > 0.14) {
         return disarm(next, 'camera_moving', true);
       }
-    }
 
-    next.isAligned = true;
-    const kneeAngle = calculateAngleDeg(hip, knee, ankle);
+      next.viewMode = 'side';
+      next.isAligned = true;
+      next.missingMs = 0;
+      const kneeAngle = calculateAngleDeg(hip, knee, ankle);
 
-    if (prev.phase === 'disarmed' || prev.phase === 'arming') {
-      if (kneeAngle >= 158) {
-        const armMs = prev.armingMs + dt;
-        next.phase = 'arming';
-        next.armingMs = armMs;
-        next.feedbackCode = 'hold_to_arm';
-        if (armMs >= 600) {
+      if (prev.phase === 'disarmed' || prev.phase === 'arming') {
+        if (kneeAngle >= 145) {
+          const armMs = prev.armingMs + dt;
+          next.phase = 'arming';
+          next.armingMs = armMs;
+          next.feedbackCode = 'hold_to_arm';
+          if (armMs >= 400) {
+            next.phase = 'up';
+            next.phaseFrames = 0;
+            next.baselineHipY = hip.y;
+            next.baselineAnkle = { x: ankle.x, y: ankle.y };
+            next.feedbackCode = 'ready_go_down';
+          }
+        } else {
+          next.phase = 'arming';
+          next.armingMs = 0;
+          next.feedbackCode = 'stand_upright';
+        }
+        return next;
+      }
+
+      const baseHip = prev.baselineHipY ?? hip.y;
+      const hipDrop = hip.y - baseHip;
+
+      if (prev.phase === 'up') {
+        if ((kneeAngle <= 115 && hipDrop >= 0.045) || hipDrop >= 0.06) {
+          const frames = prev.phaseFrames + 1;
+          next.phaseFrames = frames;
+          next.repStartMs = prev.repStartMs ?? timestampMs;
+          if (frames >= 2) {
+            next.phase = 'down';
+            next.phaseFrames = 0;
+            next.downEnteredMs = timestampMs;
+            next.feedbackCode = 'push_up';
+          } else {
+            next.feedbackCode = 'go_lower';
+          }
+        } else {
+          next.phaseFrames = 0;
+          next.repStartMs = kneeAngle < 142 ? (prev.repStartMs ?? timestampMs) : null;
+          next.feedbackCode = kneeAngle < 142 ? 'go_lower' : 'ready_go_down';
+        }
+        return next;
+      }
+
+      if (kneeAngle >= 142 && hip.y <= baseHip + 0.045) {
+        const frames = prev.phaseFrames + 1;
+        next.phaseFrames = frames;
+        const repElapsed = timestampMs - (prev.repStartMs ?? timestampMs);
+        const downElapsed = timestampMs - (prev.downEnteredMs ?? timestampMs);
+        if (frames >= 2 && repElapsed >= 500 && downElapsed >= 100) {
           next.phase = 'up';
           next.phaseFrames = 0;
-          next.baselineHipY = hip.y;
-          next.baselineAnkle = { x: ankle.x, y: ankle.y };
-          next.feedbackCode = 'ready_go_down';
+          next.reps += 1;
+          next.repStartMs = null;
+          next.downEnteredMs = null;
+          next.lastRepAtMs = timestampMs;
+          next.feedbackCode = 'rep_counted';
+        } else {
+          next.feedbackCode = 'push_up';
         }
       } else {
-        next.phase = 'arming';
-        next.armingMs = 0;
-        next.feedbackCode = 'stand_upright';
+        next.phaseFrames = 0;
+        next.feedbackCode = 'push_up';
       }
       return next;
     }
 
-    const baseHip = prev.baselineHipY ?? hip.y;
-    const hipDrop = hip.y - baseHip;
+    // Front-Facing Squats (works even if feet/ankles are cut off)
+    const ls = landmarks[11];
+    const rs = landmarks[12];
+    const lh = landmarks[23];
+    const rh = landmarks[24];
+    const lk = landmarks[25];
+    const rk = landmarks[26];
+    if (
+      !(
+        isJointVisible(ls, 0.42) &&
+        isJointVisible(rs, 0.42) &&
+        isJointVisible(lh, 0.42) &&
+        isJointVisible(rh, 0.42) &&
+        isJointVisible(lk, 0.42) &&
+        isJointVisible(rk, 0.42)
+      )
+    ) {
+      return holdOrDisarm(prev, next, dt, 'body_not_visible');
+    }
+
+    const avgSY = (ls.y + rs.y) / 2;
+    const avgSX = (ls.x + rs.x) / 2;
+    const avgHY = (lh.y + rh.y) / 2;
+    const torsoH = avgHY - avgSY;
+    if (torsoH <= 0.08) return disarm(next, 'stand_upright');
+
+    if (
+      isArmed &&
+      prev.baselineShoulderX !== null &&
+      Math.abs(avgSX - prev.baselineShoulderX) > 0.16
+    ) {
+      return disarm(next, 'camera_moving', true);
+    }
+
+    next.viewMode = 'front';
+    next.isAligned = true;
+    next.missingMs = 0;
+
+    if (prev.phase === 'disarmed' || prev.phase === 'arming') {
+      const armMs = prev.armingMs + dt;
+      next.phase = 'arming';
+      next.armingMs = armMs;
+      next.feedbackCode = 'hold_to_arm';
+      if (armMs >= 400) {
+        next.phase = 'up';
+        next.phaseFrames = 0;
+        next.baselineShoulderY = avgSY;
+        next.baselineShoulderX = avgSX;
+        next.baselineHipY = avgHY;
+        next.baselineTorsoH = torsoH;
+        next.feedbackCode = 'ready_go_down';
+      }
+      return next;
+    }
+
+    const baseSY = prev.baselineShoulderY ?? avgSY;
+    const baseHY = prev.baselineHipY ?? avgHY;
+    const baseTorso = Math.max(0.14, prev.baselineTorsoH ?? torsoH);
+    const minDrop = Math.max(0.05, baseTorso * 0.22);
+    const sDrop = avgSY - baseSY;
+    const hDrop = avgHY - baseHY;
 
     if (prev.phase === 'up') {
-      if (kneeAngle <= 98 && hipDrop >= 0.055) {
+      if (hDrop >= minDrop && sDrop >= minDrop * 0.85) {
         const frames = prev.phaseFrames + 1;
         next.phaseFrames = frames;
         next.repStartMs = prev.repStartMs ?? timestampMs;
-        if (frames >= 3) {
+        if (frames >= 2) {
           next.phase = 'down';
           next.phaseFrames = 0;
           next.downEnteredMs = timestampMs;
@@ -867,18 +1123,18 @@ export function stepPoseTracker(
         }
       } else {
         next.phaseFrames = 0;
-        next.repStartMs = kneeAngle < 148 ? (prev.repStartMs ?? timestampMs) : null;
-        next.feedbackCode = kneeAngle < 148 ? 'go_lower' : 'ready_go_down';
+        next.repStartMs = sDrop >= minDrop * 0.35 ? (prev.repStartMs ?? timestampMs) : null;
+        next.feedbackCode = sDrop >= minDrop * 0.35 ? 'go_lower' : 'ready_go_down';
       }
       return next;
     }
 
-    if (kneeAngle >= 158 && hip.y <= baseHip + 0.04) {
+    if (avgSY <= baseSY + minDrop * 0.48 && avgHY <= baseHY + minDrop * 0.52) {
       const frames = prev.phaseFrames + 1;
       next.phaseFrames = frames;
       const repElapsed = timestampMs - (prev.repStartMs ?? timestampMs);
       const downElapsed = timestampMs - (prev.downEnteredMs ?? timestampMs);
-      if (frames >= 3 && repElapsed >= 750 && downElapsed >= 150) {
+      if (frames >= 2 && repElapsed >= 500 && downElapsed >= 100) {
         next.phase = 'up';
         next.phaseFrames = 0;
         next.reps += 1;
@@ -886,6 +1142,8 @@ export function stepPoseTracker(
         next.downEnteredMs = null;
         next.lastRepAtMs = timestampMs;
         next.feedbackCode = 'rep_counted';
+      } else {
+        next.feedbackCode = 'push_up';
       }
     } else {
       next.phaseFrames = 0;
@@ -894,30 +1152,33 @@ export function stepPoseTracker(
     return next;
   }
 
+  // =========================================================================
+  // SIT-UPS (Upper + Knee Required, Ankles Optional)
+  // =========================================================================
   if (exercise === 'situps') {
-    const side = pickBestSide(landmarks, 0.72);
-    if (!side) return disarm(next, 'body_not_visible');
+    const side = pickBestUpperSide(landmarks, 0.45);
+    if (!side || !side.knee) return holdOrDisarm(prev, next, dt, 'body_not_visible');
 
     const { shoulder, hip, knee, ankle } = side;
-    if ((prev.phase === 'up' || prev.phase === 'down') && prev.baselineAnkle) {
-      if (dist2D(ankle, prev.baselineAnkle) > 0.12) {
-        return disarm(next, 'camera_moving', true);
-      }
+    if (isArmed && ankle && prev.baselineAnkle && dist2D(ankle, prev.baselineAnkle) > 0.14) {
+      return disarm(next, 'camera_moving', true);
     }
 
+    next.viewMode = 'side';
     next.isAligned = true;
+    next.missingMs = 0;
     const hipAngle = calculateAngleDeg(shoulder, hip, knee);
 
     if (prev.phase === 'disarmed' || prev.phase === 'arming') {
-      if (hipAngle >= 125) {
+      if (hipAngle >= 115) {
         const armMs = prev.armingMs + dt;
         next.phase = 'arming';
         next.armingMs = armMs;
         next.feedbackCode = 'hold_to_arm';
-        if (armMs >= 600) {
-          next.phase = 'down'; // lying flat is starting position
+        if (armMs >= 450) {
+          next.phase = 'down';
           next.phaseFrames = 0;
-          next.baselineAnkle = { x: ankle.x, y: ankle.y };
+          next.baselineAnkle = ankle ? { x: ankle.x, y: ankle.y } : null;
           next.feedbackCode = 'push_up';
         }
       } else {
@@ -929,11 +1190,11 @@ export function stepPoseTracker(
     }
 
     if (prev.phase === 'down') {
-      if (hipAngle <= 72) {
+      if (hipAngle <= 85) {
         const frames = prev.phaseFrames + 1;
         next.phaseFrames = frames;
         next.repStartMs = prev.repStartMs ?? timestampMs;
-        if (frames >= 3) {
+        if (frames >= 2) {
           next.phase = 'up';
           next.phaseFrames = 0;
           next.downEnteredMs = timestampMs;
@@ -941,18 +1202,17 @@ export function stepPoseTracker(
         }
       } else {
         next.phaseFrames = 0;
-        next.repStartMs = hipAngle < 115 ? (prev.repStartMs ?? timestampMs) : null;
+        next.repStartMs = hipAngle < 108 ? (prev.repStartMs ?? timestampMs) : null;
         next.feedbackCode = 'push_up';
       }
       return next;
     }
 
-    // Returning flat from crunched up
-    if (hipAngle >= 125) {
+    if (hipAngle >= 115) {
       const frames = prev.phaseFrames + 1;
       next.phaseFrames = frames;
       const repElapsed = timestampMs - (prev.repStartMs ?? timestampMs);
-      if (frames >= 3 && repElapsed >= 750) {
+      if (frames >= 2 && repElapsed >= 500) {
         next.phase = 'down';
         next.phaseFrames = 0;
         next.reps += 1;
@@ -967,29 +1227,36 @@ export function stepPoseTracker(
     return next;
   }
 
-  // jumping_jacks: require both left and right full body visible upright
-  const reqIdx = [11, 12, 15, 16, 23, 24, 27, 28];
-  if (!reqIdx.every((i) => isJointVisible(landmarks[i], 0.70))) {
-    return disarm(next, 'body_not_visible');
+  // =========================================================================
+  // JUMPING JACKS (Shoulders + Wrists + Hips Required, Ankles Optional)
+  // =========================================================================
+  const reqIdx = [11, 12, 15, 16, 23, 24];
+  if (!reqIdx.every((i) => isJointVisible(landmarks[i], 0.42))) {
+    return holdOrDisarm(prev, next, dt, 'body_not_visible');
   }
 
-  const wristsUp = landmarks[15].y < landmarks[11].y && landmarks[16].y < landmarks[12].y;
-  const wristsDown = landmarks[15].y > landmarks[11].y + 0.04 && landmarks[16].y > landmarks[12].y + 0.04;
-  const ankleSpread = Math.abs(landmarks[27].x - landmarks[28].x);
-  const hipSpread = Math.max(0.04, Math.abs(landmarks[23].x - landmarks[24].x));
-  const upright = landmarks[23].y > landmarks[11].y + 0.1 && landmarks[27].y > landmarks[23].y + 0.1;
-
+  const upright = landmarks[23].y > landmarks[11].y + 0.08;
   if (!upright) return disarm(next, 'stand_upright');
+
+  const wristsUp = landmarks[15].y < landmarks[11].y && landmarks[16].y < landmarks[12].y;
+  const wristsDown =
+    landmarks[15].y > landmarks[11].y + 0.04 && landmarks[16].y > landmarks[12].y + 0.04;
+  const anklesOk = isJointVisible(landmarks[27], 0.42) && isJointVisible(landmarks[28], 0.42);
+  const ankleSpread = anklesOk ? Math.abs(landmarks[27].x - landmarks[28].x) : 0;
+  const hipSpread = Math.max(0.04, Math.abs(landmarks[23].x - landmarks[24].x));
+
+  next.viewMode = 'front';
   next.isAligned = true;
+  next.missingMs = 0;
 
   if (prev.phase === 'disarmed' || prev.phase === 'arming') {
-    if (wristsDown && ankleSpread < hipSpread * 1.35) {
+    if (wristsDown && (!anklesOk || ankleSpread < hipSpread * 1.45)) {
       const armMs = prev.armingMs + dt;
       next.phase = 'arming';
       next.armingMs = armMs;
       next.feedbackCode = 'hold_to_arm';
-      if (armMs >= 500) {
-        next.phase = 'up'; // closed stance armed
+      if (armMs >= 400) {
+        next.phase = 'up';
         next.phaseFrames = 0;
         next.feedbackCode = 'ready_go_down';
       }
@@ -1002,12 +1269,12 @@ export function stepPoseTracker(
   }
 
   if (prev.phase === 'up') {
-    if (wristsUp && ankleSpread > hipSpread * 1.5) {
+    if (wristsUp && (!anklesOk || ankleSpread > hipSpread * 1.25)) {
       const frames = prev.phaseFrames + 1;
       next.phaseFrames = frames;
       next.repStartMs = prev.repStartMs ?? timestampMs;
       if (frames >= 2) {
-        next.phase = 'down'; // open star
+        next.phase = 'down';
         next.phaseFrames = 0;
         next.feedbackCode = 'push_up';
       }
@@ -1017,11 +1284,11 @@ export function stepPoseTracker(
     return next;
   }
 
-  if (wristsDown && ankleSpread < hipSpread * 1.25) {
+  if (wristsDown && (!anklesOk || ankleSpread < hipSpread * 1.45)) {
     const frames = prev.phaseFrames + 1;
     next.phaseFrames = frames;
     const repElapsed = timestampMs - (prev.repStartMs ?? timestampMs);
-    if (frames >= 2 && repElapsed >= 450) {
+    if (frames >= 2 && repElapsed >= 350) {
       next.phase = 'up';
       next.phaseFrames = 0;
       next.reps += 1;

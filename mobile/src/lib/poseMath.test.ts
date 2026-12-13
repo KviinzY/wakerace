@@ -375,4 +375,160 @@ describe('poseMath anti-cheat', () => {
     fSt = stepPoseTracker(fSt, 'chair_dips', frontUp, 2000);
     expect(fSt.reps).toBe(1);
   });
+
+  it('counts ultra-deep chest-to-floor pushups where shoulders drop below wrist level', () => {
+    const makeDeepFront = (shoulderY: number, noseY: number, elbowY: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05);
+      lm[0] = { x: 0.5, y: noseY, visibility: 0.95 };
+      lm[11] = { x: 0.36, y: shoulderY, visibility: 0.95 };
+      lm[12] = { x: 0.64, y: shoulderY, visibility: 0.95 };
+      lm[13] = { x: 0.28, y: elbowY, visibility: 0.92 };
+      lm[14] = { x: 0.72, y: elbowY, visibility: 0.92 };
+      lm[15] = { x: 0.36, y: 0.72, visibility: 0.92 };
+      lm[16] = { x: 0.64, y: 0.72, visibility: 0.92 };
+      lm[23] = { x: 0.42, y: shoulderY + 0.06, visibility: 0.8 };
+      lm[24] = { x: 0.58, y: shoulderY + 0.06, visibility: 0.8 };
+      return lm;
+    };
+
+    let st = createInitialPoseState();
+    const up = makeDeepFront(0.45, 0.37, 0.59);
+    for (let t = 0; t <= 500; t += 125) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.phase).toBe('up');
+
+    // Deep chest-to-floor: shoulders drop all the way PAST wrist Y (0.72 -> 0.76)!
+    const chestFloor = makeDeepFront(0.76, 0.68, 0.60);
+    for (let t = 650; t <= 1100; t += 110) {
+      st = stepPoseTracker(st, 'pushups', chestFloor, t);
+    }
+    expect(st.phase).toBe('down');
+    expect(st.feedbackCode).toBe('push_up');
+
+    for (let t = 1250; t <= 1700; t += 110) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.reps).toBe(1);
+  });
+
+  it('counts close-range partial-body pushups when wrists and ankles are off-screen', () => {
+    const makeCloseUp = (shoulderY: number, noseY: number, elbowY: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05); // wrists (15,16), hips (23,24), ankles all off-screen
+      lm[0] = { x: 0.5, y: noseY, visibility: 0.95 };
+      lm[11] = { x: 0.34, y: shoulderY, visibility: 0.95 };
+      lm[12] = { x: 0.66, y: shoulderY, visibility: 0.95 };
+      lm[13] = { x: 0.28, y: elbowY, visibility: 0.88 };
+      lm[14] = { x: 0.72, y: elbowY, visibility: 0.88 };
+      return lm;
+    };
+
+    let st = createInitialPoseState();
+    const up = makeCloseUp(0.44, 0.34, 0.60);
+    for (let t = 0; t <= 500; t += 125) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.phase).toBe('up');
+    expect(st.viewMode).toBe('front');
+
+    const down = makeCloseUp(0.68, 0.58, 0.62);
+    for (let t = 650; t <= 1050; t += 100) {
+      st = stepPoseTracker(st, 'pushups', down, t);
+    }
+    expect(st.phase).toBe('down');
+
+    for (let t = 1200; t <= 1650; t += 100) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.reps).toBe(1);
+  });
+
+  it('preserves active down phase across brief 150ms frame occlusion mid-rep', () => {
+    let st = armPushups(0);
+    const downFrame = makeHorizontalPushupFrame(0.58, { x: 0.13, y: 0.13 });
+    for (let i = 0; i < 4; i++) {
+      st = stepPoseTracker(st, 'pushups', downFrame, 1150 + i * 90);
+    }
+    expect(st.phase).toBe('down');
+
+    // Brief dropped detection frame (empty landmarks) -> grace window holds 'down'
+    st = stepPoseTracker(st, 'pushups', [], 1500);
+    expect(st.phase).toBe('down');
+
+    const upFrame = makeHorizontalPushupFrame(0.42, { x: -0.005, y: 0.15 });
+    for (let i = 0; i < 6; i++) {
+      st = stepPoseTracker(st, 'pushups', upFrame, 1650 + i * 90);
+    }
+    expect(st.reps).toBe(1);
+  });
+
+  it('counts front-facing chair dips even when wrists and elbows are occluded behind hips', () => {
+    const makeOccludedFrontDip = (shoulderY: number, hipY: number, noseY?: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05); // wrists/elbows occluded behind torso (vis 0.05!)
+      lm[0] = { x: 0.5, y: noseY ?? shoulderY - 0.1, visibility: 0.95 };
+      lm[11] = { x: 0.38, y: shoulderY, visibility: 0.95 };
+      lm[12] = { x: 0.62, y: shoulderY, visibility: 0.95 };
+      lm[23] = { x: 0.42, y: hipY, visibility: 0.92 };
+      lm[24] = { x: 0.58, y: hipY, visibility: 0.92 };
+      return lm;
+    };
+
+    const up = makeOccludedFrontDip(0.32, 0.58);
+    let st = createInitialPoseState();
+    for (let t = 0; t <= 500; t += 125) {
+      st = stepPoseTracker(st, 'chair_dips', up, t);
+    }
+    expect(st.phase).toBe('up');
+    expect(st.viewMode).toBe('front');
+
+    // Just nodding head down without dropping hips should NOT trigger dip
+    const headNodOnly = makeOccludedFrontDip(0.32, 0.58, 0.36);
+    st = stepPoseTracker(st, 'chair_dips', headNodOnly, 700);
+    st = stepPoseTracker(st, 'chair_dips', headNodOnly, 850);
+    expect(st.phase).toBe('up');
+
+    // True front dip down + press back up
+    const down = makeOccludedFrontDip(0.48, 0.74);
+    for (let t = 950; t <= 1350; t += 100) {
+      st = stepPoseTracker(st, 'chair_dips', down, t);
+    }
+    expect(st.phase).toBe('down');
+
+    for (let t = 1500; t <= 1950; t += 100) {
+      st = stepPoseTracker(st, 'chair_dips', up, t);
+    }
+    expect(st.reps).toBe(1);
+  });
+
+  it('counts front-facing squats without ankles visible', () => {
+    const makeFrontSquat = (shoulderY: number, hipY: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05); // ankles off-screen
+      lm[11] = { x: 0.40, y: shoulderY, visibility: 0.92 };
+      lm[12] = { x: 0.60, y: shoulderY, visibility: 0.92 };
+      lm[23] = { x: 0.42, y: hipY, visibility: 0.92 };
+      lm[24] = { x: 0.58, y: hipY, visibility: 0.92 };
+      lm[25] = { x: 0.41, y: 0.80, visibility: 0.90 };
+      lm[26] = { x: 0.59, y: 0.80, visibility: 0.90 };
+      return lm;
+    };
+
+    const up = makeFrontSquat(0.24, 0.52);
+    let st = createInitialPoseState();
+    for (let t = 0; t <= 500; t += 125) {
+      st = stepPoseTracker(st, 'squats', up, t);
+    }
+    expect(st.phase).toBe('up');
+    expect(st.viewMode).toBe('front');
+
+    const down = makeFrontSquat(0.42, 0.68);
+    for (let t = 650; t <= 1050; t += 100) {
+      st = stepPoseTracker(st, 'squats', down, t);
+    }
+    expect(st.phase).toBe('down');
+
+    for (let t = 1200; t <= 1700; t += 100) {
+      st = stepPoseTracker(st, 'squats', up, t);
+    }
+    expect(st.reps).toBe(1);
+  });
 });

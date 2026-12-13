@@ -51,10 +51,10 @@ function feedbackLabel(
   const enMap: Record<PoseFeedbackCode, string> = {
     camera_moving: 'Phone is moving — set it steady on the floor/wall!',
     body_not_visible: isChairDips
-      ? 'Sit on chair edge with hands behind hips — keep upper body & hips visible'
+      ? 'Face or turn sideways to camera — keep shoulders & hips in frame'
       : isPushupOrPlank
-        ? 'Front or side view works — place phone on floor showing both shoulders, elbows & planted hands'
-        : 'Step back — full body must be clearly in view',
+        ? 'Front, side, or close-up view works — keep head & shoulders visible'
+        : 'Step back — full body or upper body + knees in view',
     get_horizontal: 'Get down on the floor in a push-up plank (hands planted below shoulders)',
     straighten_body: isChairDips
       ? 'Straighten arms with hands planted on chair edge'
@@ -74,10 +74,10 @@ function feedbackLabel(
   const srMap: Record<PoseFeedbackCode, string> = {
     camera_moving: 'Telefon se pomera — spusti ga mirno na pod ili policu!',
     body_not_visible: isChairDips
-      ? 'Sedni na ivicu stolice sa rukama iza kukova — neka se vide ramena, laktovi i kukovi'
+      ? 'Može i spreda i sa strane — neka se vide ramena i kukovi u kadru'
       : isPushupOrPlank
-        ? 'Može i spreda i sa strane — spusti telefon na pod da se vide oba ramena, laktovi i šake'
-        : 'Odmakni se — celo telo mora jasno da se vidi u kadru',
+        ? 'Može spreda, sa strane ili iz blizine — neka se vide glava i ramena'
+        : 'Odmakni se malo da kamera vidi telo u kadru',
     get_horizontal: 'Spusti se na pod u položaj za sklek (šake oslonjene ispod ramena)',
     straighten_body: isChairDips
       ? 'Ispravi ruke dok si oslonjen na ivicu stolice'
@@ -164,11 +164,17 @@ export function PoseExerciseRunner({
 
     let sub: { remove: () => void } | null = null;
     try {
+      let avgMag: number | null = null;
       Accelerometer.setUpdateInterval(120);
       sub = Accelerometer.addListener(({ x, y, z }) => {
         const mag = Math.hypot(x, y, z);
-        if (Math.abs(mag - 1.0) > 0.22) {
-          cameraMovingUntilRef.current = Date.now() + 1000;
+        if (avgMag === null) {
+          avgMag = mag;
+          return;
+        }
+        avgMag = avgMag * 0.85 + mag * 0.15;
+        if (Math.abs(mag - avgMag) > 0.32) {
+          cameraMovingUntilRef.current = Date.now() + 900;
           webViewRef.current?.injectJavaScript(
             'window.__setCameraMoving && window.__setCameraMoving(true); true;'
           );
@@ -220,18 +226,18 @@ export function PoseExerciseRunner({
             baseOptions: { modelAssetPath: poseModelAsset, delegate: 'GPU' },
             runningMode: 'VIDEO',
             numPoses: 1,
-            minPoseDetectionConfidence: 0.55,
-            minPosePresenceConfidence: 0.55,
-            minTrackingConfidence: 0.55,
+            minPoseDetectionConfidence: 0.40,
+            minPosePresenceConfidence: 0.40,
+            minTrackingConfidence: 0.40,
           });
         } catch {
           landmarker = await vision.PoseLandmarker.createFromOptions(fileset, {
             baseOptions: { modelAssetPath: poseModelAsset, delegate: 'CPU' },
             runningMode: 'VIDEO',
             numPoses: 1,
-            minPoseDetectionConfidence: 0.55,
-            minPosePresenceConfidence: 0.55,
-            minTrackingConfidence: 0.55,
+            minPoseDetectionConfidence: 0.40,
+            minPosePresenceConfidence: 0.40,
+            minTrackingConfidence: 0.40,
           });
         }
         setStatusMsg('Anti-cheat AI camera active — front or side view ready');
@@ -263,7 +269,7 @@ export function PoseExerciseRunner({
             setFeedbackCode(nextState.feedbackCode);
             setArmPct(
               nextState.phase === 'arming'
-                ? Math.min(100, Math.round((nextState.armingMs / 550) * 100))
+                ? Math.min(100, Math.round((nextState.armingMs / 400) * 100))
                 : nextState.phase === 'up' || nextState.phase === 'down'
                   ? 100
                   : 0
