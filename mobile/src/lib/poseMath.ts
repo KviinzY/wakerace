@@ -44,6 +44,7 @@ export interface PoseTrackerState {
   baselineLeftWrist: { x: number; y: number } | null;
   baselineRightWrist: { x: number; y: number } | null;
   baselineAnkle: { x: number; y: number } | null;
+  lastTrackY: number | null;
   isAligned: boolean;
   feedbackCode: PoseFeedbackCode;
   smoothedLandmarks: Landmark2D[] | null;
@@ -72,6 +73,7 @@ export function createInitialPoseState(): PoseTrackerState {
     baselineLeftWrist: null,
     baselineRightWrist: null,
     baselineAnkle: null,
+    lastTrackY: null,
     isAligned: false,
     feedbackCode: 'body_not_visible',
     smoothedLandmarks: null,
@@ -92,13 +94,13 @@ function dist2D(a: { x: number; y: number }, b: { x: number; y: number }): numbe
 }
 
 /**
- * Checks landmark visibility with generous edge bounds [-0.12..1.12] x [-0.12..1.15] so
- * close-up reps near the edges of the camera frame never randomly drop out.
+ * Checks landmark visibility with generous vertical & horizontal bounds [-0.18..1.18] x [-0.28..1.28]
+ * so deep reps cropping head/shoulders at top or lower body at bottom still track cleanly.
  */
 export function isJointVisible(pt: Landmark2D | undefined, minVis = 0.42): pt is Landmark2D {
   if (!pt) return false;
   const vis = pt.visibility ?? 0;
-  return vis >= minVis && pt.x >= -0.12 && pt.x <= 1.12 && pt.y >= -0.12 && pt.y <= 1.15;
+  return vis >= minVis && pt.x >= -0.18 && pt.x <= 1.18 && pt.y >= -0.28 && pt.y <= 1.28;
 }
 
 export interface UpperSideJoints {
@@ -177,6 +179,7 @@ function clearBaselines(next: PoseTrackerState): void {
   next.baselineLeftWrist = null;
   next.baselineRightWrist = null;
   next.baselineAnkle = null;
+  next.lastTrackY = null;
 }
 
 function disarm(
@@ -194,8 +197,8 @@ function disarm(
 }
 
 /**
- * Preserves active 'up'/'down' tracking across up to 700ms of brief joint occlusion
- * (e.g., elbows/wrists/shoulders dipping near the edges during close-up wall framing).
+ * Preserves active 'up'/'down' tracking across up to 2200ms of frame occlusion or temporary exit
+ * so vertical top/bottom cropping or stepping out briefly never loses rep progress.
  */
 function holdOrDisarm(
   prev: PoseTrackerState,
@@ -203,12 +206,76 @@ function holdOrDisarm(
   dt: number,
   feedbackCode: PoseFeedbackCode
 ): PoseTrackerState {
-  if ((prev.phase === 'up' || prev.phase === 'down') && prev.missingMs + dt < 700) {
+  if ((prev.phase === 'up' || prev.phase === 'down') && prev.missingMs + dt < 2200) {
     next.missingMs = prev.missingMs + dt;
     next.feedbackCode = prev.phase === 'down' ? 'push_up' : prev.feedbackCode;
     return next;
   }
   return disarm(next, feedbackCode);
+}
+
+/**
+ * Handles vertical top/bottom edge exits while armed during push-ups so descending below the
+ * bottom edge latches 'down' and pushing above the top edge counts the rep instead of losing progress.
+ */
+function handlePushupEdgeLoss(
+  prev: PoseTrackerState,
+  next: PoseTrackerState,
+  dt: number,
+  timestampMs: number,
+  landmarks?: Landmark2D[]
+): PoseTrackerState {
+  if ((prev.phase !== 'up' && prev.phase !== 'down') || prev.missingMs + dt >= 2200) {
+    return holdOrDisarm(prev, next, dt, 'body_not_visible');
+  }
+
+  const baseY = prev.baselineShoulderY;
+  const lastY = prev.lastTrackY;
+  const midPts = landmarks
+    ? [landmarks[13], landmarks[14], landmarks[23], landmarks[24]].filter((p) =>
+        isJointVisible(p, 0.25)
+      )
+    : [];
+  const topCroppedMidHigh =
+    midPts.length > 0 && midPts.reduce((acc, p) => acc + p.y, 0) / midPts.length <= 0.45;
+
+  if (prev.phase === 'up' && baseY !== null && lastY !== null && (lastY - baseY >= 0.032 || lastY >= 0.68)) {
+    next.phase = 'down';
+    next.phaseFrames = 0;
+    next.downEnteredMs = prev.downEnteredMs ?? timestampMs;
+    next.repStartMs = prev.repStartMs ?? timestampMs;
+    next.missingMs = prev.missingMs + dt;
+    next.feedbackCode = 'push_up';
+    return next;
+  }
+
+  if (
+    prev.phase === 'down' &&
+    baseY !== null &&
+    lastY !== null &&
+    (lastY <= baseY + 0.045 || lastY <= 0.30 || topCroppedMidHigh)
+  ) {
+    const repElapsed = timestampMs - (prev.repStartMs ?? timestampMs);
+    const downElapsed = timestampMs - (prev.downEnteredMs ?? timestampMs);
+    const sinceLastRep =
+      prev.lastRepAtMs !== null ? timestampMs - prev.lastRepAtMs : Number.POSITIVE_INFINITY;
+    if (repElapsed >= 300 && downElapsed >= 50 && sinceLastRep >= 250) {
+      next.phase = 'up';
+      next.phaseFrames = 0;
+      next.reps += 1;
+      next.repStartMs = null;
+      next.downEnteredMs = null;
+      next.lastRepAtMs = timestampMs;
+      next.missingMs = prev.missingMs + dt;
+      next.feedbackCode = 'rep_counted';
+      return next;
+    }
+    next.missingMs = prev.missingMs + dt;
+    next.feedbackCode = 'push_up';
+    return next;
+  }
+
+  return holdOrDisarm(prev, next, dt, 'body_not_visible');
 }
 
 /**
@@ -235,6 +302,9 @@ export function stepPoseTracker(
   }
 
   if (rawLandmarks.length < 25) {
+    if (exercise === 'pushups' && (prev.phase === 'up' || prev.phase === 'down')) {
+      return handlePushupEdgeLoss(prev, next, dt, timestampMs);
+    }
     return holdOrDisarm(prev, next, dt, 'body_not_visible');
   }
 
@@ -334,6 +404,7 @@ export function stepPoseTracker(
                 next.phase = 'up';
                 next.phaseFrames = 0;
                 next.baselineShoulderY = shoulder.y;
+                next.lastTrackY = shoulder.y;
                 next.baselineWrist = wrist ? { x: wrist.x, y: wrist.y } : null;
                 next.baselineAnkle = ankle ? { x: ankle.x, y: ankle.y } : null;
                 next.feedbackCode = 'ready_go_down';
@@ -352,6 +423,7 @@ export function stepPoseTracker(
             next.baselineShoulderY = baseY * 0.65 + shoulder.y * 0.35;
           }
           const activeBaseY = next.baselineShoulderY ?? baseY;
+          next.lastTrackY = shoulder.y;
           const dropY = shoulder.y - activeBaseY;
           const deepBottom = elbowAngle <= 116 || shoulder.y >= activeWrist.y - 0.06;
 
@@ -429,6 +501,9 @@ export function stepPoseTracker(
       isArmed && prev.viewMode === 'front' && (noseOk || lSOk || rSOk);
 
     if (!hasHalfBodyArm && !hasCloseUpFront && !armedContinuity) {
+      if (exercise === 'pushups' && isArmed) {
+        return handlePushupEdgeLoss(prev, next, dt, timestampMs, landmarks);
+      }
       return holdOrDisarm(prev, next, dt, 'body_not_visible');
     }
 
@@ -586,6 +661,7 @@ export function stepPoseTracker(
           next.phase = 'up';
           next.phaseFrames = 0;
           next.baselineShoulderY = trackY;
+          next.lastTrackY = trackY;
           next.baselineShoulderX = avgShoulderX;
           next.baselineNoseY = noseOk ? nose.y : trackY;
           next.baselineArmHeight = armHeight;
@@ -608,6 +684,7 @@ export function stepPoseTracker(
     }
 
     const baseY = prev.baselineShoulderY ?? trackY;
+    next.lastTrackY = trackY;
 
     // Auto-adapt top baseline upward if user pushes higher into full lockout while in 'up' phase
     if (next.phase === 'up' && prev.phaseFrames === 0) {

@@ -715,4 +715,100 @@ describe('poseMath anti-cheat', () => {
     }
     expect(st.reps).toBe(1);
   });
+
+  it('counts pushup when bottom of rep drops completely below bottom camera edge and user pushes back up', () => {
+    const makeFrame = (y: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05);
+      lm[0] = { x: 0.5, y: y - 0.06, visibility: 0.94 };
+      lm[11] = { x: 0.34, y, visibility: 0.92 };
+      lm[12] = { x: 0.66, y, visibility: 0.92 };
+      return lm;
+    };
+
+    let st = createInitialPoseState();
+    const up = makeFrame(0.45);
+    for (let t = 0; t <= 400; t += 100) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.phase).toBe('up');
+
+    // User begins descending and then drops completely past bottom camera edge (empty landmarks [])
+    st = stepPoseTracker(st, 'pushups', makeFrame(0.55), 550);
+    st = stepPoseTracker(st, 'pushups', makeFrame(0.66), 650);
+    st = stepPoseTracker(st, 'pushups', [], 800);
+    st = stepPoseTracker(st, 'pushups', [], 950);
+    expect(st.phase).toBe('down'); // Latched instead of cancelling!
+
+    // User pushes back up into frame
+    for (let t = 1100; t <= 1400; t += 100) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.reps).toBe(1);
+  });
+
+  it('counts pushup when top of rep rises above top camera edge (head/shoulders cropped out at top)', () => {
+    const makeFrame = (y: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05);
+      lm[0] = { x: 0.5, y: y - 0.06, visibility: 0.94 };
+      lm[11] = { x: 0.34, y, visibility: 0.92 };
+      lm[12] = { x: 0.66, y, visibility: 0.92 };
+      return lm;
+    };
+
+    let st = createInitialPoseState();
+    const up = makeFrame(0.32);
+    for (let t = 0; t <= 400; t += 100) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.phase).toBe('up');
+
+    const down = makeFrame(0.56);
+    for (let t = 550; t <= 850; t += 100) {
+      st = stepPoseTracker(st, 'pushups', down, t);
+    }
+    expect(st.phase).toBe('down');
+
+    // User rises back up and upper body exits past the top edge of the camera (only elbows visible high)
+    const highTopCrop = blankLandmarks(0.05);
+    highTopCrop[13] = { x: 0.32, y: 0.22, visibility: 0.85 };
+    highTopCrop[14] = { x: 0.68, y: 0.22, visibility: 0.85 };
+    st = stepPoseTracker(st, 'pushups', highTopCrop, 1100);
+    expect(st.reps).toBe(1);
+    expect(st.phase).toBe('up');
+  });
+
+  it('does NOT cancel rep progress when leaving camera briefly for 1.2s mid-rep', () => {
+    const makeFrame = (y: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05);
+      lm[0] = { x: 0.5, y: y - 0.06, visibility: 0.94 };
+      lm[11] = { x: 0.34, y, visibility: 0.92 };
+      lm[12] = { x: 0.66, y, visibility: 0.92 };
+      return lm;
+    };
+
+    let st = createInitialPoseState();
+    const up = makeFrame(0.42);
+    for (let t = 0; t <= 400; t += 100) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.phase).toBe('up');
+
+    const down = makeFrame(0.62);
+    for (let t = 550; t <= 850; t += 100) {
+      st = stepPoseTracker(st, 'pushups', down, t);
+    }
+    expect(st.phase).toBe('down');
+
+    // Leave camera completely for 1200ms (1.2s)
+    for (let t = 1000; t <= 2000; t += 200) {
+      st = stepPoseTracker(st, 'pushups', [], t);
+    }
+    expect(st.phase).toBe('down'); // Progress NOT cancelled!
+
+    // Return at top -> rep counts immediately
+    for (let t = 2200; t <= 2500; t += 100) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.reps).toBe(1);
+  });
 });
