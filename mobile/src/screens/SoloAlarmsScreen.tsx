@@ -221,7 +221,11 @@ export function SoloAlarmsScreen({
           >
             <AlarmClock size={18} color={soloTab === 'alarms' ? '#041A13' : COLORS.mint} />
           </View>
-          <Text style={[styles.heroModeTitle, soloTab === 'alarms' && { color: COLORS.text }]}>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            style={[styles.heroModeTitle, soloTab === 'alarms' && { color: COLORS.text }]}
+          >
             {t.solo.tabAlarms}
           </Text>
           <Text style={styles.heroModeSub} numberOfLines={1}>
@@ -241,7 +245,11 @@ export function SoloAlarmsScreen({
           >
             <Zap size={18} color="#FFFFFF" />
           </View>
-          <Text style={[styles.heroModeTitle, soloTab === 'quick' && { color: COLORS.text }]}>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            style={[styles.heroModeTitle, soloTab === 'quick' && { color: COLORS.text }]}
+          >
             {t.solo.tabQuick}
           </Text>
           <Text style={styles.heroModeSub} numberOfLines={1}>
@@ -261,7 +269,11 @@ export function SoloAlarmsScreen({
           >
             <Sparkles size={18} color={soloTab === 'daily' ? '#1A0F00' : COLORS.amber} />
           </View>
-          <Text style={[styles.heroModeTitle, soloTab === 'daily' && { color: COLORS.text }]}>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            style={[styles.heroModeTitle, soloTab === 'daily' && { color: COLORS.text }]}
+          >
             {t.solo.tabDaily}
           </Text>
           <Text style={styles.heroModeSub} numberOfLines={1}>
@@ -813,7 +825,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   timingLabel: { color: COLORS.textMuted, fontSize: 11, fontWeight: '700' },
-  heroModesRow: { flexDirection: 'row', gap: 9 },
+  heroModesRow: { flexDirection: 'row', gap: 8 },
   heroModeCard: {
     flex: 1,
     alignItems: 'center',

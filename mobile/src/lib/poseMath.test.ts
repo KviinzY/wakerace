@@ -531,4 +531,101 @@ describe('poseMath anti-cheat', () => {
     }
     expect(st.reps).toBe(1);
   });
+
+  it('counts close-up wall pushups when ONLY head and shoulders are visible (elbows/wrists/hips cropped)', () => {
+    const makeWallCloseUp = (shoulderY: number, noseY: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05); // elbows, wrists, hips, ankles completely off-screen
+      lm[0] = { x: 0.5, y: noseY, visibility: 0.94 };
+      lm[11] = { x: 0.33, y: shoulderY, visibility: 0.92 };
+      lm[12] = { x: 0.67, y: shoulderY, visibility: 0.92 };
+      return lm;
+    };
+
+    let st = createInitialPoseState();
+    const up = makeWallCloseUp(0.42, 0.36);
+    for (let t = 0; t <= 450; t += 150) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.phase).toBe('up');
+    expect(st.viewMode).toBe('front');
+
+    const down = makeWallCloseUp(0.60, 0.54);
+    for (let t = 600; t <= 900; t += 100) {
+      st = stepPoseTracker(st, 'pushups', down, t);
+    }
+    expect(st.phase).toBe('down');
+
+    for (let t = 1050; t <= 1450; t += 100) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.reps).toBe(1);
+  });
+
+  it('seamlessly counts front pushup even if elbows and wrists disappear at the bottom of the rep', () => {
+    const up = blankLandmarks(0.05);
+    up[0] = { x: 0.5, y: 0.36, visibility: 0.95 };
+    up[11] = { x: 0.36, y: 0.44, visibility: 0.95 };
+    up[12] = { x: 0.64, y: 0.44, visibility: 0.95 };
+    up[13] = { x: 0.32, y: 0.60, visibility: 0.92 };
+    up[14] = { x: 0.68, y: 0.60, visibility: 0.92 };
+    up[15] = { x: 0.35, y: 0.76, visibility: 0.92 };
+    up[16] = { x: 0.65, y: 0.76, visibility: 0.92 };
+
+    const downCropped = blankLandmarks(0.05); // elbows & wrists cropped at bottom!
+    downCropped[0] = { x: 0.5, y: 0.58, visibility: 0.94 };
+    downCropped[11] = { x: 0.34, y: 0.66, visibility: 0.92 };
+    downCropped[12] = { x: 0.66, y: 0.66, visibility: 0.92 };
+
+    let st = createInitialPoseState();
+    for (let t = 0; t <= 450; t += 150) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.phase).toBe('up');
+
+    for (let t = 600; t <= 900; t += 100) {
+      st = stepPoseTracker(st, 'pushups', downCropped, t);
+    }
+    expect(st.phase).toBe('down');
+
+    for (let t = 1050; t <= 1450; t += 100) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.reps).toBe(1);
+  });
+
+  it('auto-adapts top baseline when user arms slightly low and extends higher on first rep', () => {
+    const makeCloseUp = (shoulderY: number, noseY: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05);
+      lm[0] = { x: 0.5, y: noseY, visibility: 0.95 };
+      lm[11] = { x: 0.33, y: shoulderY, visibility: 0.92 };
+      lm[12] = { x: 0.67, y: shoulderY, visibility: 0.92 };
+      return lm;
+    };
+
+    let st = createInitialPoseState();
+    const midArm = makeCloseUp(0.50, 0.44);
+    for (let t = 0; t <= 450; t += 150) {
+      st = stepPoseTracker(st, 'pushups', midArm, t);
+    }
+    expect(st.phase).toBe('up');
+
+    // User pushes higher to full extension before descending
+    const highTop = makeCloseUp(0.40, 0.34);
+    for (let t = 600; t <= 1000; t += 100) {
+      st = stepPoseTracker(st, 'pushups', highTop, t);
+    }
+    expect(st.baselineShoulderY).toBeLessThan(0.45);
+
+    const lowBottom = makeCloseUp(0.56, 0.50);
+    for (let t = 1150; t <= 1450; t += 100) {
+      st = stepPoseTracker(st, 'pushups', lowBottom, t);
+    }
+    expect(st.phase).toBe('down');
+
+    const finishTop = makeCloseUp(0.41, 0.35);
+    for (let t = 1600; t <= 2000; t += 100) {
+      st = stepPoseTracker(st, 'pushups', finishTop, t);
+    }
+    expect(st.reps).toBe(1);
+  });
 });

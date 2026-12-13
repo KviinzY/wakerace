@@ -75,15 +75,65 @@ export function SpringButton({
     onPressOut?.();
   };
 
+  const flat = (StyleSheet.flatten(style) || {}) as ViewStyle;
+  const {
+    flex,
+    flexGrow,
+    flexShrink,
+    flexBasis,
+    width,
+    minWidth,
+    maxWidth,
+    alignSelf,
+    margin,
+    marginTop,
+    marginBottom,
+    marginLeft,
+    marginRight,
+    marginHorizontal,
+    marginVertical,
+    ...innerStyle
+  } = flat;
+
+  const pressableStyle: ViewStyle = {
+    ...(flex !== undefined ? { flex } : {}),
+    ...(flexGrow !== undefined ? { flexGrow } : {}),
+    ...(flexShrink !== undefined ? { flexShrink } : {}),
+    ...(flexBasis !== undefined ? { flexBasis } : {}),
+    ...(width !== undefined ? { width } : {}),
+    ...(minWidth !== undefined ? { minWidth } : {}),
+    ...(maxWidth !== undefined ? { maxWidth } : {}),
+    ...(alignSelf !== undefined ? { alignSelf } : {}),
+    ...(margin !== undefined ? { margin } : {}),
+    ...(marginTop !== undefined ? { marginTop } : {}),
+    ...(marginBottom !== undefined ? { marginBottom } : {}),
+    ...(marginLeft !== undefined ? { marginLeft } : {}),
+    ...(marginRight !== undefined ? { marginRight } : {}),
+    ...(marginHorizontal !== undefined ? { marginHorizontal } : {}),
+    ...(marginVertical !== undefined ? { marginVertical } : {}),
+    ...(disabled ? { opacity: 0.5 } : {}),
+  };
+
+  const fillsWidth = flex !== undefined || flexGrow !== undefined || width !== undefined;
+
   return (
     <Pressable
       onPress={disabled ? undefined : onPress}
       onPressIn={animateIn}
       onPressOut={animateOut}
       accessibilityLabel={accessibilityLabel}
-      style={disabled ? { opacity: 0.5 } : undefined}
+      style={pressableStyle}
     >
-      <Animated.View style={[style, { transform: [{ scale }], opacity }]}>{children}</Animated.View>
+      <Animated.View
+        style={[
+          innerStyle,
+          fillsWidth ? { width: '100%' } : null,
+          flex !== undefined ? { flexGrow: 1 } : null,
+          { transform: [{ scale }], opacity },
+        ]}
+      >
+        {children}
+      </Animated.View>
     </Pressable>
   );
 }

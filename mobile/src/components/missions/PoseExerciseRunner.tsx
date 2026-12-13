@@ -226,18 +226,18 @@ export function PoseExerciseRunner({
             baseOptions: { modelAssetPath: poseModelAsset, delegate: 'GPU' },
             runningMode: 'VIDEO',
             numPoses: 1,
-            minPoseDetectionConfidence: 0.40,
-            minPosePresenceConfidence: 0.40,
-            minTrackingConfidence: 0.40,
+            minPoseDetectionConfidence: 0.30,
+            minPosePresenceConfidence: 0.30,
+            minTrackingConfidence: 0.30,
           });
         } catch {
           landmarker = await vision.PoseLandmarker.createFromOptions(fileset, {
             baseOptions: { modelAssetPath: poseModelAsset, delegate: 'CPU' },
             runningMode: 'VIDEO',
             numPoses: 1,
-            minPoseDetectionConfidence: 0.40,
-            minPosePresenceConfidence: 0.40,
-            minTrackingConfidence: 0.40,
+            minPoseDetectionConfidence: 0.30,
+            minPosePresenceConfidence: 0.30,
+            minTrackingConfidence: 0.30,
           });
         }
         setStatusMsg('Anti-cheat AI camera active — front or side view ready');
@@ -269,7 +269,7 @@ export function PoseExerciseRunner({
             setFeedbackCode(nextState.feedbackCode);
             setArmPct(
               nextState.phase === 'arming'
-                ? Math.min(100, Math.round((nextState.armingMs / 400) * 100))
+                ? Math.min(100, Math.round((nextState.armingMs / 300) * 100))
                 : nextState.phase === 'up' || nextState.phase === 'down'
                   ? 100
                   : 0
@@ -299,7 +299,7 @@ export function PoseExerciseRunner({
                   for (const [aIdx, bIdx] of SKELETON_BONES) {
                     const a = pts[aIdx];
                     const b = pts[bIdx];
-                    if (a && b && (a.visibility ?? 0) >= 0.45 && (b.visibility ?? 0) >= 0.45) {
+                    if (a && b && (a.visibility ?? 0) >= 0.30 && (b.visibility ?? 0) >= 0.30) {
                       ctx.beginPath();
                       ctx.moveTo(a.x * canvas.width, a.y * canvas.height);
                       ctx.lineTo(b.x * canvas.width, b.y * canvas.height);
@@ -309,11 +309,18 @@ export function PoseExerciseRunner({
 
                   ctx.fillStyle = strokeColor;
                   for (const pt of pts) {
-                    if ((pt.visibility ?? 0) >= 0.45) {
+                    if ((pt.visibility ?? 0) >= 0.30) {
                       ctx.beginPath();
                       ctx.arc(pt.x * canvas.width, pt.y * canvas.height, 4.5, 0, Math.PI * 2);
                       ctx.fill();
                     }
+                  }
+
+                  const nosePt = pts[0];
+                  if (nosePt && (nosePt.visibility ?? 0) >= 0.30) {
+                    ctx.beginPath();
+                    ctx.arc(nosePt.x * canvas.width, nosePt.y * canvas.height, 7, 0, Math.PI * 2);
+                    ctx.stroke();
                   }
                 }
               }

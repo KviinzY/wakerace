@@ -4,17 +4,14 @@ import { COLORS } from '../theme';
 import { useI18n } from '../i18n';
 import { SpringButton } from './Motion';
 
-const ROW_TOP: { day: number; en: string; sr: string }[] = [
-  { day: 1, en: 'Mon', sr: 'Pon' },
-  { day: 2, en: 'Tue', sr: 'Uto' },
-  { day: 3, en: 'Wed', sr: 'Sre' },
-  { day: 4, en: 'Thu', sr: 'Čet' },
-];
-
-const ROW_BOTTOM: { day: number; en: string; sr: string }[] = [
-  { day: 5, en: 'Fri', sr: 'Pet' },
-  { day: 6, en: 'Sat', sr: 'Sub' },
-  { day: 0, en: 'Sun', sr: 'Ned' },
+const DAYS: { day: number; en: string; sr: string }[] = [
+  { day: 1, en: 'M', sr: 'P' },
+  { day: 2, en: 'T', sr: 'U' },
+  { day: 3, en: 'W', sr: 'S' },
+  { day: 4, en: 'T', sr: 'Č' },
+  { day: 5, en: 'F', sr: 'P' },
+  { day: 6, en: 'S', sr: 'S' },
+  { day: 0, en: 'S', sr: 'N' },
 ];
 
 interface Props {
@@ -25,9 +22,9 @@ interface Props {
 export function WeekdayPicker({ selectedDays, onToggle }: Props) {
   const { lang } = useI18n();
 
-  const renderRow = (items: typeof ROW_TOP) => (
+  return (
     <View style={styles.row}>
-      {items.map((w) => {
+      {DAYS.map((w) => {
         const active = selectedDays.includes(w.day);
         return (
           <SpringButton
@@ -43,18 +40,10 @@ export function WeekdayPicker({ selectedDays, onToggle }: Props) {
       })}
     </View>
   );
-
-  return (
-    <View style={styles.wrap}>
-      {renderRow(ROW_TOP)}
-      {renderRow(ROW_BOTTOM)}
-    </View>
-  );
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 6 },
-  row: { flexDirection: 'row', gap: 6 },
+  row: { flexDirection: 'row', gap: 6, width: '100%' },
   btn: {
     flex: 1,
     height: 44,
@@ -71,7 +60,7 @@ const styles = StyleSheet.create({
   },
   label: {
     color: COLORS.textMuted,
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '800',
     letterSpacing: 0.2,
   },

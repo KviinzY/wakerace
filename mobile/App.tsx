@@ -16,7 +16,7 @@ import { AlarmClock, Download, Home, Settings, ShieldAlert, Users } from 'lucide
 import { COLORS, UI } from './src/theme';
 import { I18nProvider, useI18n } from './src/i18n';
 import { ApiClient } from './src/lib/api';
-import { AppUpdateInfo, checkForAppUpdate } from './src/lib/autoUpdater';
+import { APP_VERSION, AppUpdateInfo, checkForAppUpdate } from './src/lib/autoUpdater';
 import { WakeRaceSocket } from './src/lib/ws';
 import {
   cancelAlarm,
@@ -897,37 +897,47 @@ function WakeRaceShell() {
       {updateInfo && (
         <Modal visible transparent animationType="fade">
           <View style={styles.updateBackdrop}>
-            <View style={[UI.cardElevated, styles.updateCard]}>
-              <Download size={28} color={COLORS.mint} />
-              <Text style={styles.updateTitle}>
-                {t.update.availableTitle} (v{updateInfo.version})
-              </Text>
+            <View style={styles.updateCard}>
+              <View style={styles.updateIconWrap}>
+                <Download size={26} color={COLORS.mint} />
+              </View>
+              <View style={styles.updateVersionPill}>
+                <Text style={styles.updateVersionText}>
+                  v{APP_VERSION} → v{updateInfo.version}
+                </Text>
+              </View>
+              <Text style={styles.updateTitle}>{t.update.availableTitle}</Text>
               <Text style={styles.updateDesc}>{t.update.availableDesc}</Text>
-              <SpringButton
-                style={[UI.mintBtn, { width: '100%' }]}
-                disabled={downloadingUpdate}
-                onPress={async () => {
-                  if (!updateInfo.apkUrl) {
-                    Linking.openURL(updateInfo.releaseUrl).catch(() => {});
-                    return;
-                  }
-                  setDownloadingUpdate(true);
-                  const started = await downloadAndInstallUpdate(updateInfo.apkUrl);
-                  setDownloadingUpdate(false);
-                  if (!started) {
-                    Linking.openURL(updateInfo.apkUrl).catch(() => {});
-                  }
-                }}
-              >
-                {downloadingUpdate ? (
-                  <ActivityIndicator color="#041A13" />
-                ) : (
-                  <Text style={UI.mintBtnText}>{t.update.installBtn}</Text>
-                )}
-              </SpringButton>
-              <SpringButton style={UI.secondaryBtn} onPress={() => setUpdateInfo(null)}>
-                <Text style={UI.secondaryBtnText}>{t.update.laterBtn}</Text>
-              </SpringButton>
+              <View style={styles.updateActions}>
+                <SpringButton
+                  style={[UI.mintBtn, { width: '100%' }]}
+                  disabled={downloadingUpdate}
+                  onPress={async () => {
+                    if (!updateInfo.apkUrl) {
+                      Linking.openURL(updateInfo.releaseUrl).catch(() => {});
+                      return;
+                    }
+                    setDownloadingUpdate(true);
+                    const started = await downloadAndInstallUpdate(updateInfo.apkUrl);
+                    setDownloadingUpdate(false);
+                    if (!started) {
+                      Linking.openURL(updateInfo.apkUrl).catch(() => {});
+                    }
+                  }}
+                >
+                  {downloadingUpdate ? (
+                    <ActivityIndicator color="#041A13" />
+                  ) : (
+                    <Text style={UI.mintBtnText}>{t.update.installBtn}</Text>
+                  )}
+                </SpringButton>
+                <SpringButton
+                  style={[styles.updateLaterBtn, { width: '100%' }]}
+                  onPress={() => setUpdateInfo(null)}
+                >
+                  <Text style={styles.updateLaterText}>{t.update.laterBtn}</Text>
+                </SpringButton>
+              </View>
             </View>
           </View>
         </Modal>
@@ -1032,17 +1042,63 @@ const styles = StyleSheet.create({
   },
   updateBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.72)',
+    backgroundColor: 'rgba(4, 6, 14, 0.88)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
   },
   updateCard: {
     width: '100%',
-    maxWidth: 360,
+    maxWidth: 350,
+    backgroundColor: '#111629',
+    borderRadius: 26,
+    borderWidth: 1.5,
+    borderColor: 'rgba(46, 229, 181, 0.35)',
+    padding: 24,
     alignItems: 'center',
     gap: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.55,
+    shadowRadius: 24,
+    elevation: 16,
   },
-  updateTitle: { color: COLORS.text, fontSize: 18, fontWeight: '900', textAlign: 'center' },
+  updateIconWrap: {
+    width: 58,
+    height: 58,
+    borderRadius: 18,
+    backgroundColor: 'rgba(46, 229, 181, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(46, 229, 181, 0.42)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  updateVersionPill: {
+    backgroundColor: 'rgba(124, 92, 255, 0.18)',
+    borderColor: 'rgba(124, 92, 255, 0.42)',
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  updateVersionText: {
+    color: COLORS.violet,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  updateTitle: { color: COLORS.text, fontSize: 20, fontWeight: '900', textAlign: 'center' },
   updateDesc: { color: COLORS.textMuted, fontSize: 13, textAlign: 'center', lineHeight: 19 },
+  updateActions: { width: '100%', gap: 10, marginTop: 6 },
+  updateLaterBtn: {
+    backgroundColor: '#1A213B',
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  updateLaterText: { color: COLORS.textMuted, fontSize: 14, fontWeight: '700' },
 });
