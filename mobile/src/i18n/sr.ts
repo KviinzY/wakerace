@@ -189,6 +189,8 @@ export const sr: TranslationDict = {
     loserBadge: 'KAŽNJEN',
     backHome: 'Nazad na Početnu',
     viewPenalty: 'Vidi Moju Kaznu',
+    silenceOnlyBtn: 'Samo Utišaj Alarm',
+    fallbackAlarmNotice: 'Pokrenut je zaostali ili pozadinski alarm. Ugasi ga uz kratak izazov ili samo utišaj zvuk ispod.',
   },
   penalties: {
     title: 'Aktivne Kazne',
@@ -220,6 +222,10 @@ export const sr: TranslationDict = {
     defaultRingtoneTitle: 'Podrazumevano Zvono Telefona',
     defaultRingtoneSub: 'Koristi se automatski kad praviš novi Solo ili Random Dnevni alarm.',
     changeRingtoneBtn: 'Promeni Zvono',
+    alarmSafetyTitle: 'Sigurnosna Kontrola Alarma',
+    alarmSafetySub: 'Odmah utišaj svako zvono u pozadini i očisti zaostale sistemske alarme.',
+    emergencyResetBtn: 'Utišaj i Resetuj Sve Alarme',
+    emergencyResetDone: 'Svi Alarmi Utišani i Sinhronizovani',
     signOut: 'Odjavi se',
   },
   permissions: {
@@ -243,10 +249,13 @@ export const sr: TranslationDict = {
     overlayDesc: 'Zaključava Instagram, TikTok, WhatsApp ili ceo telefon.',
   },
   update: {
+    requiredBadge: 'OBAVEZAN UPDATE',
     availableTitle: 'Dostupan Novi Update',
-    availableDesc: 'Nova verzija WakeRace aplikacije je spremna za instalaciju.',
+    availableDesc: 'Moraš da ažuriraš WakeRace na najnoviju verziju da bi nastavio sa korišćenjem aplikacije.',
     installBtn: 'Preuzmi i Instaliraj Update',
     downloading: 'Preuzimanje APK update-a...',
+    openBrowserBtn: 'Preuzmi preko Browsera (GitHub)',
+    recheckBtn: 'Proveri Ponovo',
     laterBtn: 'Kasnije',
   },
   solo: {

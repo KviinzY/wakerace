@@ -628,4 +628,91 @@ describe('poseMath anti-cheat', () => {
     }
     expect(st.reps).toBe(1);
   });
+
+  it('counts half-body side-view pushups when hips, knees, ankles, and wrists are off-screen', () => {
+    const makeHalfSide = (shoulderY: number, elbowY: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05); // hips, wrists, knees, ankles completely cropped out
+      lm[0] = { x: 0.22, y: shoulderY - 0.05, visibility: 0.90 };
+      lm[12] = { x: 0.34, y: shoulderY, visibility: 0.92 };
+      lm[14] = { x: 0.36, y: elbowY, visibility: 0.88 };
+      return lm;
+    };
+
+    let st = createInitialPoseState();
+    const up = makeHalfSide(0.42, 0.58);
+    for (let t = 0; t <= 450; t += 150) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.phase).toBe('up');
+
+    const down = makeHalfSide(0.60, 0.62);
+    for (let t = 600; t <= 900; t += 100) {
+      st = stepPoseTracker(st, 'pushups', down, t);
+    }
+    expect(st.phase).toBe('down');
+
+    for (let t = 1050; t <= 1450; t += 100) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.reps).toBe(1);
+  });
+
+  it('counts half-body front pushups even when head/nose is cropped out at the top edge', () => {
+    const makeHeadlessFront = (shoulderY: number, elbowY: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05); // nose, wrists, hips off-screen!
+      lm[11] = { x: 0.36, y: shoulderY, visibility: 0.92 };
+      lm[12] = { x: 0.64, y: shoulderY, visibility: 0.92 };
+      lm[13] = { x: 0.30, y: elbowY, visibility: 0.88 };
+      lm[14] = { x: 0.70, y: elbowY, visibility: 0.88 };
+      return lm;
+    };
+
+    let st = createInitialPoseState();
+    const up = makeHeadlessFront(0.40, 0.58);
+    for (let t = 0; t <= 450; t += 150) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.phase).toBe('up');
+
+    const down = makeHeadlessFront(0.60, 0.62);
+    for (let t = 600; t <= 900; t += 100) {
+      st = stepPoseTracker(st, 'pushups', down, t);
+    }
+    expect(st.phase).toBe('down');
+
+    for (let t = 1050; t <= 1450; t += 100) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.reps).toBe(1);
+  });
+
+  it('counts 45-degree angled half-body pushups with narrow shoulders and cropped lower body', () => {
+    const makeAngledHalf = (shoulderY: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05); // hips, legs, wrists out of frame
+      lm[0] = { x: 0.42, y: shoulderY - 0.06, visibility: 0.90 };
+      // Narrow foreshortened shoulder width (~0.08 < 0.12)
+      lm[11] = { x: 0.40, y: shoulderY, visibility: 0.88 };
+      lm[12] = { x: 0.48, y: shoulderY + 0.02, visibility: 0.92 };
+      lm[14] = { x: 0.52, y: shoulderY + 0.16, visibility: 0.88 };
+      return lm;
+    };
+
+    let st = createInitialPoseState();
+    const up = makeAngledHalf(0.42);
+    for (let t = 0; t <= 450; t += 150) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.phase).toBe('up');
+
+    const down = makeAngledHalf(0.60);
+    for (let t = 600; t <= 900; t += 100) {
+      st = stepPoseTracker(st, 'pushups', down, t);
+    }
+    expect(st.phase).toBe('down');
+
+    for (let t = 1050; t <= 1450; t += 100) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.reps).toBe(1);
+  });
 });

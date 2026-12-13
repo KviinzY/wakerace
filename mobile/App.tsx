@@ -12,7 +12,16 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AlarmClock, Download, Home, Settings, ShieldAlert, Users } from 'lucide-react-native';
+import {
+  AlarmClock,
+  Download,
+  ExternalLink,
+  Home,
+  RefreshCw,
+  Settings,
+  ShieldAlert,
+  Users,
+} from 'lucide-react-native';
 import { COLORS, UI } from './src/theme';
 import { I18nProvider, useI18n } from './src/i18n';
 import { ApiClient } from './src/lib/api';
@@ -20,9 +29,12 @@ import { APP_VERSION, AppUpdateInfo, checkForAppUpdate } from './src/lib/autoUpd
 import { WakeRaceSocket } from './src/lib/ws';
 import {
   cancelAlarm,
+  cancelAllAlarms,
   consumePendingAlarmId,
   downloadAndInstallUpdate,
+  getActiveRingingAlarm,
   getPermissionsStatus,
+  pruneScheduledAlarms,
   scheduleAlarm,
   scheduleOneShotAlarm,
   startAppBlock,
@@ -35,6 +47,7 @@ import {
   buildLocalSoloRace,
   buildQuickChallengeAlarm,
   createDefaultDailyDropsConfig,
+  createDefaultSoloProfile,
   ensureScheduledDailyDrops,
   loadAppMode,
   loadDailyDropsConfig,
@@ -103,12 +116,15 @@ function WakeRaceShell() {
   const [punishments, setPunishments] = useState<ActivePunishment[]>([]);
   const [simulating, setSimulating] = useState(false);
   const [permissionsReady, setPermissionsReady] = useState(Platform.OS !== 'android');
+  const [soloStateLoaded, setSoloStateLoaded] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [downloadingUpdate, setDownloadingUpdate] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const [ringingState, setRingingState] = useState<{
     race: RaceSummary;
     alarm: SharedAlarm;
+    isFallbackOrphan?: boolean;
   } | null>(null);
   const [liveRaceState, setLiveRaceState] = useState<{
     race: RaceSummary;
@@ -152,27 +168,60 @@ function WakeRaceShell() {
     }
   };
 
-  const refreshSoloState = async () => {
-    const [sp, sa, spuns, dcfg] = await Promise.all([
-      loadSoloProfile(),
-      loadSoloAlarms(),
-      loadSoloPunishments(),
-      loadDailyDropsConfig(),
-    ]);
-    setSoloUser(sp);
-    setSoloAlarms(sa);
-    setSoloPunishments(spuns);
-    setDailyConfig(dcfg);
-    for (const a of sa) {
-      if (a.enabled) {
-        scheduleAlarm(a.id, a.title, a.hour, a.minute, a.system_ringtone_uri).catch(() => {});
+  const refreshSoloState = async (skipPrune = false) => {
+    try {
+      const [sp, sa, spuns, dcfg] = await Promise.all([
+        loadSoloProfile(),
+        loadSoloAlarms(),
+        loadSoloPunishments(),
+        loadDailyDropsConfig(),
+      ]);
+      setSoloUser(sp);
+      setSoloAlarms(sa);
+      setSoloPunishments(spuns);
+      setDailyConfig(dcfg);
+      const validIds: string[] = [];
+      for (const a of sa) {
+        if (a.enabled) {
+          validIds.push(a.id);
+          scheduleAlarm(
+            a.id,
+            a.title,
+            a.hour,
+            a.minute,
+            a.system_ringtone_uri,
+            a.repeat_days
+          ).catch(() => {});
+        }
       }
+      const { drops, cancelledIds } = await ensureScheduledDailyDrops(dcfg, new Date(), false);
+      setScheduledDrops(drops);
+      for (const oldId of cancelledIds) {
+        await cancelAlarm(oldId).catch(() => {});
+      }
+      const nowMs = Date.now();
+      for (const drop of drops) {
+        if (!drop.triggered && drop.trigger_at_ms > nowMs) {
+          validIds.push(drop.id);
+          await scheduleOneShotAlarm(
+            drop.id,
+            'WakeRace Daily Challenge',
+            drop.trigger_at_ms,
+            dcfg.system_ringtone_uri
+          ).catch(() => {});
+        }
+      }
+      if (!skipPrune && !token) {
+        await pruneScheduledAlarms(validIds).catch(() => {});
+      }
+      await engageNativePunishments(spuns);
+      return { validSoloIds: validIds };
+    } finally {
+      setSoloStateLoaded(true);
     }
-    await syncDailyDropSchedule(dcfg, false);
-    await engageNativePunishments(spuns);
   };
 
-  // Check mandatory Android permissions + available GitHub APK updates
+  // Check mandatory Android permissions + forced GitHub APK update on launch & resume
   useEffect(() => {
     if (Platform.OS !== 'android') return;
 
@@ -191,15 +240,22 @@ function WakeRaceShell() {
         .catch(() => {});
     };
 
+    const verifyUpdate = () => {
+      checkForAppUpdate()
+        .then((info) => {
+          setUpdateInfo(info?.available ? info : null);
+        })
+        .catch(() => {});
+    };
+
     verifyPerms();
-    checkForAppUpdate()
-      .then((info) => {
-        if (info?.available) setUpdateInfo(info);
-      })
-      .catch(() => {});
+    verifyUpdate();
 
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') verifyPerms();
+      if (state === 'active') {
+        verifyPerms();
+        verifyUpdate();
+      }
     });
     return () => sub.remove();
   }, []);
@@ -238,8 +294,12 @@ function WakeRaceShell() {
   }, []);
 
   const refreshData = async () => {
-    await refreshSoloState();
-    if (!token) return;
+    const soloRes = await refreshSoloState(true);
+    const validIds = [...(soloRes?.validSoloIds ?? [])];
+    if (!token) {
+      await pruneScheduledAlarms(validIds).catch(() => {});
+      return;
+    }
     try {
       const [r, p, me] = await Promise.all([
         api.listRooms(),
@@ -258,11 +318,20 @@ function WakeRaceShell() {
         for (const a of det.alarms) {
           if (a.enabled) {
             collectedAlarms.push(a);
-            scheduleAlarm(a.id, a.title, a.hour, a.minute, a.system_ringtone_uri).catch(() => {});
+            validIds.push(a.id);
+            scheduleAlarm(
+              a.id,
+              a.title,
+              a.hour,
+              a.minute,
+              a.system_ringtone_uri,
+              a.repeat_days
+            ).catch(() => {});
           }
         }
       }
       setAllAlarms(collectedAlarms);
+      await pruneScheduledAlarms(validIds).catch(() => {});
       await engageNativePunishments(p);
     } catch {}
   };
@@ -290,47 +359,108 @@ function WakeRaceShell() {
     return () => sock.close();
   }, [token, serverUrl]);
 
-  // Real-time alarm & daily-drop watcher + notification launch handler
+  // Real-time alarm & daily-drop watcher + native live ringing sync (with orphan failsafe)
   const combinedAlarms = useMemo(() => [...soloAlarms, ...allAlarms], [soloAlarms, allAlarms]);
   const activeProfile = appMode === 'online' ? (user ?? soloUser) : soloUser;
 
   useEffect(() => {
-    if (Platform.OS !== 'android' || !activeProfile || appMode === 'auth') return;
+    if (Platform.OS !== 'android' || !soloStateLoaded) return;
 
-    const checkPendingNotification = async () => {
+    const syncNativeRinging = async () => {
       if (ringingState || liveRaceState) return;
-      const pendingId = await consumePendingAlarmId();
-      if (!pendingId) return;
 
-      const matchedDrop = scheduledDrops.find((d) => d.id === pendingId);
-      if (matchedDrop) {
-        await markDailyDropTriggered(matchedDrop.id).then(setScheduledDrops).catch(() => {});
-        const alarm = buildAlarmFromDailyDrop(matchedDrop, dailyConfig);
-        const race = buildLocalSoloRace(alarm, activeProfile);
-        setRingingState({ race, alarm });
+      const nativeRinging = await getActiveRingingAlarm();
+      const pendingId = await consumePendingAlarmId();
+      const targetId = nativeRinging?.alarmId || pendingId;
+      if (!nativeRinging && !targetId) return;
+
+      const runner = activeProfile ?? soloUser ?? createDefaultSoloProfile();
+
+      if (targetId) {
+        const matchedDrop = scheduledDrops.find((d) => d.id === targetId);
+        if (matchedDrop) {
+          await markDailyDropTriggered(matchedDrop.id).then(setScheduledDrops).catch(() => {});
+          const alarm = buildAlarmFromDailyDrop(matchedDrop, dailyConfig);
+          const race = buildLocalSoloRace(alarm, runner);
+          setRingingState({ race, alarm });
+          return;
+        }
+
+        const matchedAlarm = combinedAlarms.find((a) => a.id === targetId);
+        if (matchedAlarm) {
+          if (matchedAlarm.is_local_solo || matchedAlarm.room_id === SOLO_ROOM_ID) {
+            const race = buildLocalSoloRace(matchedAlarm, runner);
+            setRingingState({ race, alarm: matchedAlarm });
+          } else if (token) {
+            try {
+              const race = await api.startRace(matchedAlarm.room_id, matchedAlarm.id);
+              setRingingState({ race, alarm: matchedAlarm });
+            } catch {
+              const race = buildLocalSoloRace(matchedAlarm, runner);
+              setRingingState({ race, alarm: matchedAlarm });
+            }
+          } else {
+            const race = buildLocalSoloRace(matchedAlarm, runner);
+            setRingingState({ race, alarm: matchedAlarm });
+          }
+          return;
+        }
+      }
+
+      if (nativeRinging?.isRinging) {
+        const now = new Date();
+        const fallbackAlarm: SharedAlarm = {
+          id: targetId || `orphan-${now.getTime()}`,
+          room_id: SOLO_ROOM_ID,
+          title: nativeRinging.title || 'WakeRace Alarm',
+          hour: now.getHours(),
+          minute: now.getMinutes(),
+          repeat_days: [],
+          timezone_mode: 'local_time',
+          enabled: false,
+          sound: 'apple_radar',
+          system_ringtone_uri: nativeRinging.ringtoneUri || 'default',
+          system_ringtone_title: 'Phone Alarm',
+          is_local_solo: true,
+          fade_in_secs: 0,
+          lock_window_minutes: 0,
+          race_timeout_minutes: 15,
+          wake_up_check_minutes: null,
+          missions: [
+            { id: newUuid(), config: { type: 'pose_exercise', exercise: 'pushups', target: 10 } },
+          ],
+          loser_rule: { type: 'dnf_only' },
+          punishments: [],
+          created_at: now.toISOString(),
+        };
+        const race = buildLocalSoloRace(fallbackAlarm, runner);
+        setRingingState({ race, alarm: fallbackAlarm, isFallbackOrphan: true });
         return;
       }
 
-      const matchedAlarm = combinedAlarms.find((a) => a.id === pendingId);
-      if (matchedAlarm) {
-        if (matchedAlarm.is_local_solo || matchedAlarm.room_id === SOLO_ROOM_ID) {
-          const race = buildLocalSoloRace(matchedAlarm, activeProfile);
-          setRingingState({ race, alarm: matchedAlarm });
-        } else if (token) {
-          try {
-            const race = await api.startRace(matchedAlarm.room_id, matchedAlarm.id);
-            setRingingState({ race, alarm: matchedAlarm });
-          } catch {}
-        }
-      }
+      await stopAlarmRinging().catch(() => {});
     };
 
-    void checkPendingNotification();
+    void syncNativeRinging();
+    const pollId = setInterval(() => void syncNativeRinging(), 1500);
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void checkPendingNotification();
+      if (state === 'active') void syncNativeRinging();
     });
-    return () => sub.remove();
-  }, [appMode, activeProfile, combinedAlarms, scheduledDrops, dailyConfig, token, ringingState, liveRaceState]);
+    return () => {
+      clearInterval(pollId);
+      sub.remove();
+    };
+  }, [
+    soloStateLoaded,
+    activeProfile,
+    soloUser,
+    combinedAlarms,
+    scheduledDrops,
+    dailyConfig,
+    token,
+    ringingState,
+    liveRaceState,
+  ]);
 
   useEffect(() => {
     if (appMode === 'auth' || !activeProfile) return;
@@ -341,6 +471,7 @@ function WakeRaceShell() {
       const nowMs = now.getTime();
       const hh = now.getHours();
       const mm = now.getMinutes();
+      const weekday = now.getDay();
       const dayKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}-${hh}:${mm}`;
 
       if (dailyConfig.enabled) {
@@ -358,6 +489,9 @@ function WakeRaceShell() {
 
       for (const alarm of combinedAlarms) {
         if (!alarm.enabled) continue;
+        if (alarm.repeat_days && alarm.repeat_days.length > 0 && !alarm.repeat_days.includes(weekday)) {
+          continue;
+        }
         if (alarm.hour === hh && alarm.minute === mm) {
           const triggerKey = `${alarm.id}-${dayKey}`;
           if (triggeredAlarmsRef.current.has(triggerKey)) continue;
@@ -508,7 +642,8 @@ function WakeRaceShell() {
           target.title,
           target.hour,
           target.minute,
-          target.system_ringtone_uri
+          target.system_ringtone_uri,
+          target.repeat_days
         ).catch(() => {});
       } else {
         await cancelAlarm(target.id).catch(() => {});
@@ -590,6 +725,159 @@ function WakeRaceShell() {
     [appMode, soloPunishments, punishments]
   );
 
+  const handleEmergencyStopAlarms = async () => {
+    setRingingState(null);
+    await stopAlarmRinging().catch(() => {});
+    await cancelAllAlarms().catch(() => {});
+    await refreshData();
+  };
+
+  if (ringingState) {
+    return (
+      <AlarmRingScreen
+        alarm={ringingState.alarm}
+        isFallbackOrphan={ringingState.isFallbackOrphan}
+        onDismiss={async () => {
+          const current = ringingState;
+          setRingingState(null);
+          await stopAlarmRinging().catch(() => {});
+          const isSolo =
+            current.alarm.is_local_solo || current.alarm.room_id === SOLO_ROOM_ID;
+          const updated = isSolo
+            ? current.race
+            : await api.dismissAlarm(current.race.id).catch(() => current.race);
+          setLiveRaceState({ race: updated, alarm: current.alarm });
+        }}
+        onSilenceOnly={async () => {
+          const targetId = ringingState.alarm.id;
+          setRingingState(null);
+          await stopAlarmRinging().catch(() => {});
+          if (targetId) {
+            await cancelAlarm(targetId).catch(() => {});
+          }
+        }}
+      />
+    );
+  }
+
+  const raceRunnerProfile = activeProfile ?? soloUser ?? createDefaultSoloProfile();
+  if (liveRaceState) {
+    const isOfflineSoloRace =
+      !!liveRaceState.alarm.is_local_solo || liveRaceState.alarm.room_id === SOLO_ROOM_ID;
+    return (
+      <LiveRaceScreen
+        api={api}
+        user={raceRunnerProfile}
+        alarm={liveRaceState.alarm}
+        race={liveRaceState.race}
+        offlineSolo={isOfflineSoloRace}
+        onLocalComplete={async () => {
+          const res = await applySoloRaceOutcome(
+            liveRaceState.alarm,
+            soloUser ?? raceRunnerProfile,
+            'completed'
+          );
+          setSoloUser(res.user);
+        }}
+        onLocalForfeit={async () => {
+          const res = await applySoloRaceOutcome(
+            liveRaceState.alarm,
+            soloUser ?? raceRunnerProfile,
+            'forfeit'
+          );
+          setSoloUser(res.user);
+          const refreshed = await loadSoloPunishments();
+          setSoloPunishments(refreshed);
+          await engageNativePunishments(res.newPunishments);
+        }}
+        pendingPeerProof={pendingPeerProof}
+        onClearPeerProof={() => setPendingPeerProof(null)}
+        onFinishExit={() => {
+          setLiveRaceState(null);
+          refreshData();
+        }}
+        onGoToPenalties={() => {
+          setLiveRaceState(null);
+          setTab('penalties');
+          refreshData();
+        }}
+      />
+    );
+  }
+
+  // Mandatory 100% solid opaque update gate — blocks app usage until user updates to latest APK
+  if (updateInfo) {
+    return (
+      <View style={styles.updateFullScreen}>
+        <View style={styles.updateCard}>
+          <View style={styles.updateIconWrap}>
+            <Download size={28} color={COLORS.mint} />
+          </View>
+          <View style={styles.updateRequiredBadge}>
+            <Text style={styles.updateRequiredText}>{t.update.requiredBadge}</Text>
+          </View>
+          <View style={styles.updateVersionPill}>
+            <Text style={styles.updateVersionText}>
+              v{APP_VERSION} → v{updateInfo.version}
+            </Text>
+          </View>
+          <Text style={styles.updateTitle}>{t.update.availableTitle}</Text>
+          <Text style={styles.updateDesc}>{t.update.availableDesc}</Text>
+          <View style={styles.updateActions}>
+            <SpringButton
+              style={[UI.mintBtn, { width: '100%' }]}
+              disabled={downloadingUpdate}
+              onPress={async () => {
+                if (!updateInfo.apkUrl) {
+                  Linking.openURL(updateInfo.releaseUrl).catch(() => {});
+                  return;
+                }
+                setDownloadingUpdate(true);
+                const started = await downloadAndInstallUpdate(updateInfo.apkUrl);
+                setDownloadingUpdate(false);
+                if (!started) {
+                  Linking.openURL(updateInfo.apkUrl).catch(() => {});
+                }
+              }}
+            >
+              {downloadingUpdate ? (
+                <ActivityIndicator color="#041A13" />
+              ) : (
+                <Text style={UI.mintBtnText}>{t.update.installBtn}</Text>
+              )}
+            </SpringButton>
+            <SpringButton
+              style={[styles.updateSecondaryBtn, { width: '100%' }]}
+              onPress={() => Linking.openURL(updateInfo.apkUrl || updateInfo.releaseUrl).catch(() => {})}
+            >
+              <ExternalLink size={15} color={COLORS.text} />
+              <Text style={styles.updateSecondaryText}>{t.update.openBrowserBtn}</Text>
+            </SpringButton>
+            <SpringButton
+              style={[styles.updateRecheckBtn, { width: '100%' }]}
+              disabled={checkingUpdate}
+              onPress={async () => {
+                setCheckingUpdate(true);
+                const info = await checkForAppUpdate().catch(() => null);
+                setCheckingUpdate(false);
+                setUpdateInfo(info?.available ? info : null);
+              }}
+            >
+              {checkingUpdate ? (
+                <ActivityIndicator size="small" color={COLORS.textMuted} />
+              ) : (
+                <>
+                  <RefreshCw size={14} color={COLORS.textMuted} />
+                  <Text style={styles.updateLaterText}>{t.update.recheckBtn}</Text>
+                </>
+              )}
+            </SpringButton>
+          </View>
+        </View>
+      </View>
+    );
+  }
+
   if (!permissionsReady) {
     return <PermissionsGateScreen onAllGranted={() => setPermissionsReady(true)} />;
   }
@@ -610,69 +898,6 @@ function WakeRaceShell() {
           }
         }}
         onEnterSoloMode={handleEnterSoloMode}
-      />
-    );
-  }
-
-  if (ringingState) {
-    return (
-      <AlarmRingScreen
-        alarm={ringingState.alarm}
-        onDismiss={async () => {
-          const current = ringingState;
-          setRingingState(null);
-          await stopAlarmRinging().catch(() => {});
-          const isSolo =
-            current.alarm.is_local_solo || current.alarm.room_id === SOLO_ROOM_ID;
-          const updated = isSolo
-            ? current.race
-            : await api.dismissAlarm(current.race.id).catch(() => current.race);
-          setLiveRaceState({ race: updated, alarm: current.alarm });
-        }}
-      />
-    );
-  }
-
-  if (liveRaceState && activeProfile) {
-    const isOfflineSoloRace =
-      !!liveRaceState.alarm.is_local_solo || liveRaceState.alarm.room_id === SOLO_ROOM_ID;
-    return (
-      <LiveRaceScreen
-        api={api}
-        user={activeProfile}
-        alarm={liveRaceState.alarm}
-        race={liveRaceState.race}
-        offlineSolo={isOfflineSoloRace}
-        onLocalComplete={async () => {
-          const res = await applySoloRaceOutcome(
-            liveRaceState.alarm,
-            soloUser ?? activeProfile,
-            'completed'
-          );
-          setSoloUser(res.user);
-        }}
-        onLocalForfeit={async () => {
-          const res = await applySoloRaceOutcome(
-            liveRaceState.alarm,
-            soloUser ?? activeProfile,
-            'forfeit'
-          );
-          setSoloUser(res.user);
-          const refreshed = await loadSoloPunishments();
-          setSoloPunishments(refreshed);
-          await engageNativePunishments(res.newPunishments);
-        }}
-        pendingPeerProof={pendingPeerProof}
-        onClearPeerProof={() => setPendingPeerProof(null)}
-        onFinishExit={() => {
-          setLiveRaceState(null);
-          refreshData();
-        }}
-        onGoToPenalties={() => {
-          setLiveRaceState(null);
-          setTab('penalties');
-          refreshData();
-        }}
       />
     );
   }
@@ -770,6 +995,16 @@ function WakeRaceShell() {
                 onTestDropNow={handleTestDropNow}
                 onOpenPunishments={() => setTab('penalties')}
                 onSwitchOnline={() => {
+                  setAllAlarms([]);
+                  const keepIds = [
+                    ...soloAlarms.filter((a) => a.enabled).map((a) => a.id),
+                    ...(dailyConfig.enabled
+                      ? scheduledDrops
+                          .filter((d) => !d.triggered && d.trigger_at_ms > Date.now())
+                          .map((d) => d.id)
+                      : []),
+                  ];
+                  pruneScheduledAlarms(keepIds).catch(() => {});
                   saveAppMode(null).catch(() => {});
                   setAppMode('auth');
                 }}
@@ -841,9 +1076,20 @@ function WakeRaceShell() {
               setServerUrl(u);
               AsyncStorage.setItem('wakerace_server_url', u).catch(() => {});
             }}
+            onEmergencyStopAlarms={handleEmergencyStopAlarms}
             onSignOut={() => {
               setToken(null);
               setUser(null);
+              setAllAlarms([]);
+              const keepIds = [
+                ...soloAlarms.filter((a) => a.enabled).map((a) => a.id),
+                ...(dailyConfig.enabled
+                  ? scheduledDrops
+                      .filter((d) => !d.triggered && d.trigger_at_ms > Date.now())
+                      .map((d) => d.id)
+                  : []),
+              ];
+              pruneScheduledAlarms(keepIds).catch(() => {});
               saveAppMode(null).catch(() => {});
               setAppMode('auth');
               AsyncStorage.removeItem('wakerace_token').catch(() => {});
@@ -894,54 +1140,6 @@ function WakeRaceShell() {
         />
       )}
 
-      {updateInfo && (
-        <Modal visible transparent animationType="fade">
-          <View style={styles.updateBackdrop}>
-            <View style={styles.updateCard}>
-              <View style={styles.updateIconWrap}>
-                <Download size={26} color={COLORS.mint} />
-              </View>
-              <View style={styles.updateVersionPill}>
-                <Text style={styles.updateVersionText}>
-                  v{APP_VERSION} → v{updateInfo.version}
-                </Text>
-              </View>
-              <Text style={styles.updateTitle}>{t.update.availableTitle}</Text>
-              <Text style={styles.updateDesc}>{t.update.availableDesc}</Text>
-              <View style={styles.updateActions}>
-                <SpringButton
-                  style={[UI.mintBtn, { width: '100%' }]}
-                  disabled={downloadingUpdate}
-                  onPress={async () => {
-                    if (!updateInfo.apkUrl) {
-                      Linking.openURL(updateInfo.releaseUrl).catch(() => {});
-                      return;
-                    }
-                    setDownloadingUpdate(true);
-                    const started = await downloadAndInstallUpdate(updateInfo.apkUrl);
-                    setDownloadingUpdate(false);
-                    if (!started) {
-                      Linking.openURL(updateInfo.apkUrl).catch(() => {});
-                    }
-                  }}
-                >
-                  {downloadingUpdate ? (
-                    <ActivityIndicator color="#041A13" />
-                  ) : (
-                    <Text style={UI.mintBtnText}>{t.update.installBtn}</Text>
-                  )}
-                </SpringButton>
-                <SpringButton
-                  style={[styles.updateLaterBtn, { width: '100%' }]}
-                  onPress={() => setUpdateInfo(null)}
-                >
-                  <Text style={styles.updateLaterText}>{t.update.laterBtn}</Text>
-                </SpringButton>
-              </View>
-            </View>
-          </View>
-        </Modal>
-      )}
     </View>
   );
 }
@@ -1040,43 +1238,57 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     backgroundColor: 'transparent',
   },
-  updateBackdrop: {
+  updateFullScreen: {
     flex: 1,
-    backgroundColor: 'rgba(4, 6, 14, 0.88)',
+    backgroundColor: '#070911',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
   },
   updateCard: {
     width: '100%',
-    maxWidth: 350,
+    maxWidth: 360,
     backgroundColor: '#111629',
     borderRadius: 26,
     borderWidth: 1.5,
-    borderColor: 'rgba(46, 229, 181, 0.35)',
-    padding: 24,
+    borderColor: 'rgba(46, 229, 181, 0.45)',
+    padding: 26,
     alignItems: 'center',
     gap: 12,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 14 },
-    shadowOpacity: 0.55,
+    shadowOpacity: 0.6,
     shadowRadius: 24,
     elevation: 16,
   },
   updateIconWrap: {
-    width: 58,
-    height: 58,
-    borderRadius: 18,
-    backgroundColor: 'rgba(46, 229, 181, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(46, 229, 181, 0.42)',
+    width: 62,
+    height: 62,
+    borderRadius: 19,
+    backgroundColor: '#132A2B',
+    borderWidth: 1.5,
+    borderColor: 'rgba(46, 229, 181, 0.48)',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 2,
   },
+  updateRequiredBadge: {
+    backgroundColor: '#2D1422',
+    borderColor: 'rgba(255, 59, 107, 0.48)',
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  updateRequiredText: {
+    color: COLORS.crimson,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.1,
+  },
   updateVersionPill: {
-    backgroundColor: 'rgba(124, 92, 255, 0.18)',
-    borderColor: 'rgba(124, 92, 255, 0.42)',
+    backgroundColor: '#1E1A3B',
+    borderColor: 'rgba(124, 92, 255, 0.48)',
     borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 12,
@@ -1087,18 +1299,33 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
   },
-  updateTitle: { color: COLORS.text, fontSize: 20, fontWeight: '900', textAlign: 'center' },
+  updateTitle: { color: COLORS.text, fontSize: 21, fontWeight: '900', textAlign: 'center' },
   updateDesc: { color: COLORS.textMuted, fontSize: 13, textAlign: 'center', lineHeight: 19 },
-  updateActions: { width: '100%', gap: 10, marginTop: 6 },
-  updateLaterBtn: {
-    backgroundColor: '#1A213B',
-    borderColor: 'rgba(255, 255, 255, 0.12)',
+  updateActions: { width: '100%', gap: 10, marginTop: 8 },
+  updateSecondaryBtn: {
+    backgroundColor: '#1B223D',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
     borderWidth: 1,
     borderRadius: 16,
     paddingVertical: 13,
     paddingHorizontal: 16,
+    flexDirection: 'row',
+    gap: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  updateLaterText: { color: COLORS.textMuted, fontSize: 14, fontWeight: '700' },
+  updateSecondaryText: { color: COLORS.text, fontSize: 13, fontWeight: '800' },
+  updateRecheckBtn: {
+    backgroundColor: '#14192E',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingVertical: 11,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    gap: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  updateLaterText: { color: COLORS.textMuted, fontSize: 13, fontWeight: '700' },
 });

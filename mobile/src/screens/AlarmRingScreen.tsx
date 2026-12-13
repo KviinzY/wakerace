@@ -10,16 +10,18 @@ import { FadeSlideView, SpringButton } from '../components/Motion';
 
 interface Props {
   alarm: SharedAlarm;
+  isFallbackOrphan?: boolean;
   onDismiss: () => void;
+  onSilenceOnly?: () => void;
 }
 
-export function AlarmRingScreen({ alarm, onDismiss }: Props) {
+export function AlarmRingScreen({ alarm, isFallbackOrphan, onDismiss, onSilenceOnly }: Props) {
   const { t } = useI18n();
   const pulse = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     if (Platform.OS === 'android') {
-      void startAlarmRinging(alarm.title, alarm.system_ringtone_uri);
+      void startAlarmRinging(alarm.id, alarm.title, alarm.system_ringtone_uri);
     } else {
       startAlarmLoop(alarm.sound, alarm.fade_in_secs);
     }
@@ -57,6 +59,13 @@ export function AlarmRingScreen({ alarm, onDismiss }: Props) {
     onDismiss();
   };
 
+  const handleSilenceOnly = async () => {
+    stopAlarmLoop();
+    await stopAlarmRinging();
+    triggerHaptic('light');
+    onSilenceOnly?.();
+  };
+
   return (
     <FadeSlideView style={styles.screen}>
       <Text style={styles.kicker}>{t.race.ringingTitle}</Text>
@@ -69,12 +78,25 @@ export function AlarmRingScreen({ alarm, onDismiss }: Props) {
         <AlarmClock size={62} color="#FFFFFF" />
       </Animated.View>
 
-      <Text style={styles.sub}>{t.race.ringingSub}</Text>
+      <Text style={styles.sub}>
+        {isFallbackOrphan ? t.race.fallbackAlarmNotice : t.race.ringingSub}
+      </Text>
 
       <SpringButton style={[UI.mintBtn, styles.dismissBtn]} onPress={handleDismiss}>
         <BellOff size={20} color="#041A13" />
         <Text style={[UI.mintBtnText, { fontSize: 15 }]}>{t.race.dismissBtn}</Text>
       </SpringButton>
+
+      {isFallbackOrphan && onSilenceOnly && (
+        <SpringButton
+          style={[UI.dangerBtn, { width: '100%', paddingVertical: 14 }]}
+          onPress={handleSilenceOnly}
+        >
+          <Text style={{ color: COLORS.crimson, fontWeight: '800', fontSize: 14 }}>
+            {t.race.silenceOnlyBtn}
+          </Text>
+        </SpringButton>
+      )}
     </FadeSlideView>
   );
 }

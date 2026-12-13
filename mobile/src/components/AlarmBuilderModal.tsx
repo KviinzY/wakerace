@@ -299,7 +299,8 @@ export function AlarmBuilderModal({
           localAlarm.title,
           localAlarm.hour,
           localAlarm.minute,
-          localAlarm.system_ringtone_uri
+          localAlarm.system_ringtone_uri,
+          localAlarm.repeat_days
         ).catch(() => {});
         await onSaveLocalAlarm(localAlarm);
         onSaved();
@@ -331,7 +332,8 @@ export function AlarmBuilderModal({
         created.title,
         created.hour,
         created.minute,
-        systemRingtoneUri
+        systemRingtoneUri,
+        repeatDays
       ).catch(() => {});
       onSaved();
       onClose();
@@ -396,6 +398,9 @@ export function AlarmBuilderModal({
               onChange={(h, m) => {
                 setHour(h);
                 setMinute(m);
+                if (/^\d{2}:\d{2} Morning Alarm$/.test(title.trim())) {
+                  setTitle(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} Morning Alarm`);
+                }
               }}
             />
 

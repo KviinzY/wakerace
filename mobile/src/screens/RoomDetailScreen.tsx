@@ -20,6 +20,7 @@ import { COLORS, UI } from '../theme';
 import { useI18n } from '../i18n';
 import { ApiClient } from '../lib/api';
 import { formatMissionLabel, formatPunishmentSummary } from '../lib/missionLabels';
+import { cancelAlarm, scheduleAlarm } from '../lib/nativeBlocker';
 import {
   RaceSummary,
   RoomChatMessage,
@@ -211,6 +212,18 @@ export function RoomDetailScreen({
                       value={alarm.enabled}
                       onValueChange={async (val) => {
                         await api.toggleAlarm(room.id, alarm.id, val);
+                        if (val) {
+                          await scheduleAlarm(
+                            alarm.id,
+                            alarm.title,
+                            alarm.hour,
+                            alarm.minute,
+                            alarm.system_ringtone_uri,
+                            alarm.repeat_days
+                          ).catch(() => {});
+                        } else {
+                          await cancelAlarm(alarm.id).catch(() => {});
+                        }
                         load();
                       }}
                       trackColor={{ true: COLORS.mint, false: '#27272A' }}
@@ -218,6 +231,7 @@ export function RoomDetailScreen({
                     <SpringButton
                       onPress={async () => {
                         await api.deleteAlarm(room.id, alarm.id);
+                        await cancelAlarm(alarm.id).catch(() => {});
                         load();
                       }}
                     >

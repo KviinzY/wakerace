@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.6.0';
+export const APP_VERSION = '1.7.0';
 
 export interface AppUpdateInfo {
   available: boolean;
@@ -30,6 +30,7 @@ export function compareSemver(a: string, b: string): number {
 export async function checkForAppUpdate(): Promise<AppUpdateInfo | null> {
   try {
     const res = await fetch('https://api.github.com/repos/KviinzY/wakerace/releases/latest', {
+      cache: 'no-store',
       headers: { Accept: 'application/vnd.github+json' },
     });
     if (!res.ok) return null;

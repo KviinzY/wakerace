@@ -181,33 +181,40 @@ function stepPose(raw, ts, moving) {
     }
 
     const ls = lm[11], rs = lm[12], le = lm[13], re = lm[14], lw = lm[15], rw = lm[16];
-    const lsOk = vis(ls, 0.32), rsOk = vis(rs, 0.32);
-    const elOk = vis(le, 0.32) && vis(re, 0.32);
+    const lsOk = vis(ls, 0.28), rsOk = vis(rs, 0.28);
+    const leOk = vis(le, 0.28), reOk = vis(re, 0.28);
+    const leftPairOk = lsOk && leOk, rightPairOk = rsOk && reOk;
+    const anyElbowOk = leftPairOk || rightPairOk;
     const wrOk = vis(lw, 0.34) && vis(rw, 0.34);
-    const singleShArmed = isArmed && st.viewMode === 'front' && noseOk && (lsOk || rsOk);
-    if (!(noseOk && lsOk && rsOk) && !singleShArmed) return holdOrDisarm(dt, 'body_not_visible');
+    const armedCont = isArmed && st.viewMode === 'front' && (noseOk || lsOk || rsOk);
+    if (!anyElbowOk && !(noseOk && lsOk && rsOk) && !armedCont) return holdOrDisarm(dt, 'body_not_visible');
 
-    const bothSh = lsOk && rsOk;
-    const avgSY = bothSh ? (ls.y + rs.y) / 2 : (lsOk ? ls.y : rs.y);
-    const avgSX = bothSh ? (ls.x + rs.x) / 2 : (st.baseShoulderX ?? (lsOk ? ls.x : rs.x));
-    const sw = bothSh ? Math.abs(ls.x - rs.x) : 0.24;
-    const levelS = !bothSh || (sw >= 0.10 && Math.abs(ls.y - rs.y) <= Math.max(0.16, sw * 0.55));
+    const bothSh = lsOk && rsOk, anySh = lsOk || rsOk;
+    const avgSY = bothSh ? (ls.y + rs.y) / 2 : (lsOk ? ls.y : rsOk ? rs.y : (st.baseShoulderY ?? nose.y));
+    const avgSX = bothSh ? (ls.x + rs.x) / 2 : (lsOk ? ls.x : rsOk ? rs.x : (st.baseShoulderX ?? nose.x));
+    const sw = bothSh ? Math.abs(ls.x - rs.x) : 0;
+    const wideSh = bothSh && sw >= 0.12;
+    const lhConf = vis(lm[23], 0.65), rhConf = vis(lm[24], 0.65);
     let vertical = false;
-    if (vis(lm[23], 0.45) && vis(lm[24], 0.45) && (lm[23].y + lm[24].y) / 2 - avgSY > Math.max(0.22, sw * 0.95)) vertical = true;
-    if (wrOk && vis(lm[27], 0.45) && vis(lm[28], 0.45) && (lm[27].y + lm[28].y) / 2 > (lw.y + rw.y) / 2 + 0.16) vertical = true;
+    if (lhConf && rhConf && anySh && (lm[23].y + lm[24].y) / 2 - avgSY > Math.max(0.28, sw * 1.05)) vertical = true;
+    const sVL = vis(ls, 0.65) && lhConf && lm[23].y - ls.y > 0.22 && Math.abs(lm[23].y - ls.y) > Math.abs(lm[23].x - ls.x) * 1.35;
+    const sVR = vis(rs, 0.65) && rhConf && lm[24].y - rs.y > 0.22 && Math.abs(lm[24].y - rs.y) > Math.abs(lm[24].x - rs.x) * 1.35;
+    if (!wideSh && (sVL || sVR)) vertical = true;
+    if (wrOk && vis(lm[27], 0.55) && vis(lm[28], 0.55) && (lm[27].y + lm[28].y) / 2 > (lw.y + rw.y) / 2 + 0.16) vertical = true;
+    const levelS = !bothSh || anyElbowOk || (sw >= 0.10 && Math.abs(ls.y - rs.y) <= Math.max(0.18, sw * 0.60));
     if (!levelS || vertical) return disarm('get_horizontal');
 
-    if (!isArmed && !elOk && !wrOk && (avgSY - nose.y > Math.max(0.22, sw * 0.72) || sw < 0.12)) {
+    if (!isArmed && !anyElbowOk && !wrOk && anySh && noseOk && (avgSY - nose.y > Math.max(0.24, sw * 0.78) || sw < 0.12)) {
       return holdOrDisarm(dt, 'body_not_visible');
     }
-    if (wrOk) {
+    if (wrOk && wideSh) {
       const avgWY = (lw.y + rw.y) / 2, ws = Math.abs(lw.x - rw.x);
-      const planted = ws >= sw * 0.50 && Math.abs(lw.y - rw.y) <= 0.18 && avgWY > avgSY + 0.03;
+      const planted = ws >= sw * 0.48 && Math.abs(lw.y - rw.y) <= 0.18 && avgWY > avgSY + 0.03;
       if (!isArmed && !planted) return disarm('get_horizontal');
     }
     if (st.viewMode === 'side') clearBase();
     if (isArmed && wrOk && st.baseLWrist && st.baseRWrist && (dist(lw, st.baseLWrist) > 0.125 || dist(rw, st.baseRWrist) > 0.125)) return disarm('camera_moving', true);
-    if (isArmed && !wrOk && bothSh && st.baseShoulderX !== null && Math.abs(avgSX - st.baseShoulderX) > 0.22) return disarm('camera_moving', true);
+    if (isArmed && !wrOk && bothSh && st.baseShoulderX !== null && Math.abs(avgSX - st.baseShoulderX) > 0.25) return disarm('camera_moving', true);
     st.viewMode = 'front'; st.missingMs = 0;
 
     if (EXERCISE === 'plank_seconds') {
@@ -221,12 +228,13 @@ function stepPose(raw, ts, moving) {
       return;
     }
 
-    const armH = wrOk ? (lw.y + rw.y) / 2 - avgSY : null;
+    const trackY = (anySh && noseOk) ? (avgSY * 0.65 + nose.y * 0.35) : (anySh ? avgSY : nose.y);
+    const armH = (wrOk && anySh) ? ((lw.y + rw.y) / 2 - avgSY) : null;
     if (st.phase === 'disarmed' || st.phase === 'arming') {
       if (armH === null || armH >= 0.08) {
         st.phase = 'arming'; st.armingMs += dt; st.feedbackCode = 'hold_to_arm';
-        if (st.armingMs >= 300) {
-          st.phase = 'up'; st.phaseFrames = 0; st.baseShoulderY = avgSY; st.baseShoulderX = avgSX; st.baseNoseY = nose.y;
+        if (st.armingMs >= 250) {
+          st.phase = 'up'; st.phaseFrames = 0; st.baseShoulderY = trackY; st.baseShoulderX = avgSX; st.baseNoseY = noseOk ? nose.y : trackY;
           st.baseArmH = armH; st.baseLWrist = wrOk ? {...lw} : null; st.baseRWrist = wrOk ? {...rw} : null; st.feedbackCode = 'ready_go_down';
         }
       } else { st.phase = 'arming'; st.armingMs = 0; st.feedbackCode = 'straighten_body'; }
@@ -237,40 +245,40 @@ function stepPose(raw, ts, moving) {
       st.baseLWrist = {...lw}; st.baseRWrist = {...rw};
     }
     if (st.phase === 'up' && st.phaseFrames === 0) {
-      if (avgSY < st.baseShoulderY - 0.004) st.baseShoulderY = st.baseShoulderY * 0.65 + avgSY * 0.35;
-      if (nose.y < st.baseNoseY - 0.004) st.baseNoseY = st.baseNoseY * 0.65 + nose.y * 0.35;
+      if (trackY < st.baseShoulderY - 0.004) st.baseShoulderY = st.baseShoulderY * 0.65 + trackY * 0.35;
       if (armH !== null && (st.baseArmH === null || armH > st.baseArmH)) {
         st.baseArmH = st.baseArmH !== null ? st.baseArmH * 0.65 + armH * 0.35 : armH;
       }
     }
 
     const activeAH = st.baseArmH ?? armH;
-    const minDrop = activeAH !== null ? Math.max(0.042, Math.max(0.11, activeAH) * 0.25) : Math.max(0.055, Math.max(0.16, sw) * 0.18);
-    const minNDrop = activeAH !== null ? Math.max(0.032, Math.max(0.11, activeAH) * 0.20) : Math.max(0.045, Math.max(0.16, sw) * 0.15);
-    const sDrop = avgSY - st.baseShoulderY, nDrop = nose.y - st.baseNoseY;
-    const cDrop = sDrop * 0.55 + nDrop * 0.45;
-    const reachedBot = (sDrop >= minDrop && nDrop >= minNDrop) || (cDrop >= minDrop * 1.05 && sDrop >= minDrop * 0.65 && nDrop >= minNDrop * 0.65);
+    let upperArmLen = 0.16;
+    if (leftPairOk && rightPairOk) upperArmLen = Math.max(dist(ls, le), dist(rs, re));
+    else if (leftPairOk) upperArmLen = dist(ls, le);
+    else if (rightPairOk) upperArmLen = dist(rs, re);
+    const minDrop = activeAH !== null ? Math.max(0.042, Math.max(0.11, activeAH) * 0.25) : wideSh ? Math.max(0.048, Math.min(0.10, sw * 0.18)) : anyElbowOk ? Math.max(0.045, Math.min(0.10, upperArmLen * 0.32)) : 0.052;
+    const drop = trackY - st.baseShoulderY;
 
     if (st.phase === 'up') {
-      if (reachedBot) {
+      if (drop >= minDrop) {
         st.phaseFrames += 1; st.repStartMs = st.repStartMs ?? ts;
         if (st.phaseFrames >= 2) { st.phase = 'down'; st.phaseFrames = 0; st.downEnteredMs = ts; st.feedbackCode = 'push_up'; }
         else st.feedbackCode = 'go_lower';
       } else {
         st.phaseFrames = 0;
-        const low = sDrop >= minDrop * 0.32 || nDrop >= minNDrop * 0.35;
+        const low = drop >= minDrop * 0.32;
         st.repStartMs = low ? (st.repStartMs ?? ts) : null;
         st.feedbackCode = low ? 'go_lower' : 'ready_go_down';
       }
       return;
     }
-    if (avgSY <= st.baseShoulderY + minDrop * 0.56 && nose.y <= st.baseNoseY + minNDrop * 0.62) {
+    if (trackY <= st.baseShoulderY + minDrop * 0.58) {
       st.phaseFrames += 1;
       const repEl = ts - (st.repStartMs ?? ts), downEl = ts - (st.downEnteredMs ?? ts);
       const sinceLast = st.lastRepAtMs !== null ? ts - st.lastRepAtMs : Infinity;
-      if (st.phaseFrames >= 2 && repEl >= 320 && downEl >= 60 && sinceLast >= 260) {
+      if (st.phaseFrames >= 2 && repEl >= 300 && downEl >= 50 && sinceLast >= 250) {
         st.phase = 'up'; st.phaseFrames = 0; st.reps += 1; st.repStartMs = null; st.downEnteredMs = null;
-        st.lastRepAtMs = ts; st.baseShoulderY = st.baseShoulderY * 0.65 + avgSY * 0.35; st.baseNoseY = st.baseNoseY * 0.65 + nose.y * 0.35;
+        st.lastRepAtMs = ts; st.baseShoulderY = st.baseShoulderY * 0.65 + trackY * 0.35;
         st.feedbackCode = 'rep_counted';
       } else st.feedbackCode = 'push_up';
     } else { st.phaseFrames = 0; st.feedbackCode = 'push_up'; }
@@ -514,9 +522,9 @@ function stepPose(raw, ts, moving) {
     const model = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
     let landmarker;
     try {
-      landmarker = await vision.PoseLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: model, delegate: 'GPU' }, runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: 0.30, minPosePresenceConfidence: 0.30, minTrackingConfidence: 0.30 });
+      landmarker = await vision.PoseLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: model, delegate: 'GPU' }, runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: 0.25, minPosePresenceConfidence: 0.25, minTrackingConfidence: 0.25 });
     } catch {
-      landmarker = await vision.PoseLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: model, delegate: 'CPU' }, runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: 0.30, minPosePresenceConfidence: 0.30, minTrackingConfidence: 0.30 });
+      landmarker = await vision.PoseLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: model, delegate: 'CPU' }, runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: 0.25, minPosePresenceConfidence: 0.25, minTrackingConfidence: 0.25 });
     }
     post({ type: 'model_ready' });
 
@@ -534,7 +542,7 @@ function stepPose(raw, ts, moving) {
           phase: st.phase,
           viewMode: st.viewMode,
           feedbackCode: st.feedbackCode,
-          armPct: st.phase === 'arming' ? Math.min(100, Math.round((st.armingMs / 300) * 100)) : (st.phase === 'up' || st.phase === 'down') ? 100 : 0
+          armPct: st.phase === 'arming' ? Math.min(100, Math.round((st.armingMs / (EXERCISE === 'pushups' ? 250 : 300)) * 100)) : (st.phase === 'up' || st.phase === 'down') ? 100 : 0
         });
 
         c.width = v.videoWidth || 640;
@@ -546,18 +554,18 @@ function stepPose(raw, ts, moving) {
           ctx.strokeStyle = col; ctx.lineWidth = 3;
           for (const [ai, bi] of BONES) {
             const a = pts[ai], b = pts[bi];
-            if (a && b && (a.visibility ?? 0) >= 0.30 && (b.visibility ?? 0) >= 0.30) {
+            if (a && b && (a.visibility ?? 0) >= 0.25 && (b.visibility ?? 0) >= 0.25) {
               ctx.beginPath(); ctx.moveTo(a.x * c.width, a.y * c.height); ctx.lineTo(b.x * c.width, b.y * c.height); ctx.stroke();
             }
           }
           ctx.fillStyle = col;
           for (const pt of pts) {
-            if ((pt.visibility ?? 0) >= 0.30) {
+            if ((pt.visibility ?? 0) >= 0.25) {
               ctx.beginPath(); ctx.arc(pt.x * c.width, pt.y * c.height, 4.5, 0, Math.PI * 2); ctx.fill();
             }
           }
           const nosePt = pts[0];
-          if (nosePt && (nosePt.visibility ?? 0) >= 0.30) {
+          if (nosePt && (nosePt.visibility ?? 0) >= 0.25) {
             ctx.beginPath(); ctx.arc(nosePt.x * c.width, nosePt.y * c.height, 7, 0, Math.PI * 2); ctx.stroke();
           }
         }

@@ -187,6 +187,8 @@ export const en = {
     loserBadge: 'PUNISHED',
     backHome: 'Back to Home',
     viewPenalty: 'View My Punishment',
+    silenceOnlyBtn: 'Silence Alarm Only',
+    fallbackAlarmNotice: 'Orphaned or background alarm triggered. Dismiss to do a quick wake-up challenge or silence it below.',
   },
   penalties: {
     title: 'Active Penalties',
@@ -218,6 +220,10 @@ export const en = {
     defaultRingtoneTitle: 'Default Phone Ringtone',
     defaultRingtoneSub: 'Used by default whenever you create a new Solo or Daily Drop alarm.',
     changeRingtoneBtn: 'Change Ringtone',
+    alarmSafetyTitle: 'Alarm Failsafe Control',
+    alarmSafetySub: 'Immediately silence any ringing alarm and clear stale system schedules.',
+    emergencyResetBtn: 'Silence & Reset All Alarms',
+    emergencyResetDone: 'All Alarms Silenced & Synced',
     signOut: 'Sign Out',
   },
   permissions: {
@@ -241,10 +247,13 @@ export const en = {
     overlayDesc: 'Shows the lock screen over Instagram, TikTok, or full phone.',
   },
   update: {
+    requiredBadge: 'UPDATE REQUIRED',
     availableTitle: 'Update Available',
-    availableDesc: 'A newer version of WakeRace is ready on GitHub.',
+    availableDesc: 'You must update WakeRace to the latest version to continue using the app.',
     installBtn: 'Download & Install Update',
     downloading: 'Downloading APK update...',
+    openBrowserBtn: 'Download in Browser (GitHub)',
+    recheckBtn: 'Re-check Version',
     laterBtn: 'Later',
   },
   solo: {

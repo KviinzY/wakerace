@@ -135,6 +135,44 @@ class WakeRaceBlockerModule(private val reactCtx: ReactApplicationContext) :
         activity.startActivityForResult(intent, RINGTONE_PICKER_REQ)
     }
 
+    private fun getActiveAlarmIds(): HashSet<String> {
+        val prefs = reactCtx.getSharedPreferences("wakerace_prefs", Context.MODE_PRIVATE)
+        val raw = prefs.getStringSet("active_alarm_ids", emptySet()) ?: emptySet()
+        return HashSet(raw)
+    }
+
+    private fun addActiveAlarmId(alarmId: String) {
+        val set = getActiveAlarmIds()
+        set.add(alarmId)
+        reactCtx.getSharedPreferences("wakerace_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet("active_alarm_ids", set)
+            .apply()
+    }
+
+    private fun removeActiveAlarmId(alarmId: String) {
+        val set = getActiveAlarmIds()
+        if (set.remove(alarmId)) {
+            reactCtx.getSharedPreferences("wakerace_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putStringSet("active_alarm_ids", set)
+                .apply()
+        }
+    }
+
+    private fun cancelPendingAlarmById(alarmId: String) {
+        val am = reactCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(reactCtx, AlarmReceiver::class.java)
+        val pi = PendingIntent.getBroadcast(
+            reactCtx,
+            alarmId.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        am.cancel(pi)
+        pi.cancel()
+    }
+
     @ReactMethod
     fun scheduleAlarm(
         alarmId: String,
@@ -142,8 +180,10 @@ class WakeRaceBlockerModule(private val reactCtx: ReactApplicationContext) :
         hour: Int,
         minute: Int,
         ringtoneUri: String?,
+        repeatDays: ReadableArray?,
         promise: Promise
     ) {
+        addActiveAlarmId(alarmId)
         val am = reactCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = Intent(reactCtx, AlarmReceiver::class.java).apply {
             putExtra("alarmId", alarmId)
@@ -158,13 +198,34 @@ class WakeRaceBlockerModule(private val reactCtx: ReactApplicationContext) :
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+
+        val allowedDays = HashSet<Int>()
+        if (repeatDays != null) {
+            for (i in 0 until repeatDays.size()) {
+                val jsDay = repeatDays.getInt(i)
+                if (jsDay in 0..6) {
+                    allowedDays.add(jsDay + 1) // Calendar.SUNDAY = 1 .. Calendar.SATURDAY = 7
+                }
+            }
+        }
+
+        val nowMs = System.currentTimeMillis()
         val cal = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, hour)
             set(Calendar.MINUTE, minute)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
-            if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
         }
+        if (allowedDays.isEmpty()) {
+            if (cal.timeInMillis <= nowMs) cal.add(Calendar.DAY_OF_YEAR, 1)
+        } else {
+            var guard = 0
+            while ((cal.timeInMillis <= nowMs || !allowedDays.contains(cal.get(Calendar.DAY_OF_WEEK))) && guard < 8) {
+                cal.add(Calendar.DAY_OF_YEAR, 1)
+                guard++
+            }
+        }
+
         am.setAlarmClock(AlarmManager.AlarmClockInfo(cal.timeInMillis, pi), pi)
         promise.resolve(true)
     }
@@ -179,9 +240,12 @@ class WakeRaceBlockerModule(private val reactCtx: ReactApplicationContext) :
     ) {
         val targetMs = triggerAtMs.toLong()
         if (targetMs <= System.currentTimeMillis()) {
+            removeActiveAlarmId(alarmId)
+            cancelPendingAlarmById(alarmId)
             promise.resolve(false)
             return
         }
+        addActiveAlarmId(alarmId)
         val am = reactCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = Intent(reactCtx, AlarmReceiver::class.java).apply {
             putExtra("alarmId", alarmId)
@@ -213,23 +277,75 @@ class WakeRaceBlockerModule(private val reactCtx: ReactApplicationContext) :
     }
 
     @ReactMethod
-    fun cancelAlarm(alarmId: String, promise: Promise) {
-        val am = reactCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(reactCtx, AlarmReceiver::class.java)
-        val pi = PendingIntent.getBroadcast(
-            reactCtx,
-            alarmId.hashCode(),
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        am.cancel(pi)
-        pi.cancel()
+    fun getActiveRingingAlarm(promise: Promise) {
+        if (!AlarmSoundService.isRinging) {
+            promise.resolve(null)
+            return
+        }
+        val map = Arguments.createMap()
+        map.putBoolean("isRinging", true)
+        map.putString("alarmId", AlarmSoundService.currentAlarmId ?: "")
+        map.putString("title", AlarmSoundService.currentTitle ?: "WakeRace Alarm")
+        map.putString("ringtoneUri", AlarmSoundService.currentRingtoneUri ?: "default")
+        map.putDouble("startedAtMs", AlarmSoundService.startedAtMs.toDouble())
+        promise.resolve(map)
+    }
+
+    @ReactMethod
+    fun pruneScheduledAlarms(validIds: ReadableArray, promise: Promise) {
+        val validSet = HashSet<String>()
+        for (i in 0 until validIds.size()) {
+            validIds.getString(i)?.let { validSet.add(it) }
+        }
+        val active = getActiveAlarmIds()
+        val toKeep = HashSet<String>()
+        for (id in active) {
+            if (validSet.contains(id)) {
+                toKeep.add(id)
+            } else {
+                cancelPendingAlarmById(id)
+            }
+        }
+        reactCtx.getSharedPreferences("wakerace_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet("active_alarm_ids", toKeep)
+            .apply()
         promise.resolve(true)
     }
 
     @ReactMethod
-    fun startAlarmRinging(title: String, ringtoneUri: String?, promise: Promise) {
+    fun cancelAlarm(alarmId: String, promise: Promise) {
+        removeActiveAlarmId(alarmId)
+        cancelPendingAlarmById(alarmId)
+        if (AlarmSoundService.isRinging && AlarmSoundService.currentAlarmId == alarmId) {
+            AlarmSoundService.clearPrefsAndState(reactCtx)
+            reactCtx.stopService(Intent(reactCtx, AlarmSoundService::class.java))
+        }
+        promise.resolve(true)
+    }
+
+    @ReactMethod
+    fun cancelAllAlarms(promise: Promise) {
+        val active = getActiveAlarmIds()
+        for (id in active) {
+            cancelPendingAlarmById(id)
+        }
+        reactCtx.getSharedPreferences("wakerace_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet("active_alarm_ids", emptySet())
+            .remove("pending_alarm_id")
+            .apply()
+        AlarmSoundService.clearPrefsAndState(reactCtx)
+        reactCtx.stopService(Intent(reactCtx, AlarmSoundService::class.java))
+        promise.resolve(true)
+    }
+
+    @ReactMethod
+    fun startAlarmRinging(alarmId: String?, title: String, ringtoneUri: String?, promise: Promise) {
         val svc = Intent(reactCtx, AlarmSoundService::class.java).apply {
+            if (!alarmId.isNullOrBlank()) {
+                putExtra("alarmId", alarmId)
+            }
             putExtra("title", title)
             if (!ringtoneUri.isNullOrBlank()) {
                 putExtra("ringtoneUri", ringtoneUri)
@@ -241,6 +357,7 @@ class WakeRaceBlockerModule(private val reactCtx: ReactApplicationContext) :
 
     @ReactMethod
     fun stopAlarmRinging(promise: Promise) {
+        AlarmSoundService.clearPrefsAndState(reactCtx)
         reactCtx.stopService(Intent(reactCtx, AlarmSoundService::class.java))
         promise.resolve(true)
     }

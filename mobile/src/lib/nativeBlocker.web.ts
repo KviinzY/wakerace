@@ -32,6 +32,14 @@ export interface SystemRingtoneInfo {
   title: string;
 }
 
+export interface ActiveRingingAlarm {
+  isRinging: boolean;
+  alarmId: string;
+  title: string;
+  ringtoneUri: string;
+  startedAtMs: number;
+}
+
 export async function getDefaultAlarmRingtone(): Promise<SystemRingtoneInfo> {
   return { uri: 'default', title: 'Phone Default Alarm' };
 }
@@ -47,7 +55,8 @@ export async function scheduleAlarm(
   _title: string,
   _hour: number,
   _minute: number,
-  _ringtoneUri?: string | null
+  _ringtoneUri?: string | null,
+  _repeatDays?: number[] | null
 ): Promise<boolean> {
   return true;
 }
@@ -69,7 +78,20 @@ export async function consumePendingAlarmId(): Promise<string | null> {
   return null;
 }
 
+export async function getActiveRingingAlarm(): Promise<ActiveRingingAlarm | null> {
+  return null;
+}
+
+export async function pruneScheduledAlarms(_validIds: string[]): Promise<boolean> {
+  return true;
+}
+
+export async function cancelAllAlarms(): Promise<boolean> {
+  return true;
+}
+
 export async function startAlarmRinging(
+  _alarmId: string | null,
   _title: string,
   _ringtoneUri?: string | null
 ): Promise<boolean> {

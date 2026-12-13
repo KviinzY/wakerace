@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Check, Globe, LogOut, Music, Shield } from 'lucide-react-native';
+import { BellOff, Check, Globe, LogOut, Music, Shield } from 'lucide-react-native';
 import { COLORS, UI } from '../theme';
 import { useI18n } from '../i18n';
 import {
@@ -18,6 +18,7 @@ interface Props {
   username: string;
   isOfflineMode?: boolean;
   onSaveServerUrl: (url: string) => void;
+  onEmergencyStopAlarms: () => Promise<void>;
   onSignOut: () => void;
 }
 
@@ -25,11 +26,13 @@ export function SettingsScreen({
   serverUrl,
   isOfflineMode = false,
   onSaveServerUrl,
+  onEmergencyStopAlarms,
   onSignOut,
 }: Props) {
   const { t, lang, setLang } = useI18n();
   const [url, setUrl] = useState(serverUrl);
   const [savedMsg, setSavedMsg] = useState(false);
+  const [resetDone, setResetDone] = useState(false);
   const [perms, setPerms] = useState<NativePermissionsStatus | null>(null);
   const [ringtoneUri, setRingtoneUri] = useState('default');
   const [ringtoneTitle, setRingtoneTitle] = useState('Phone Default Alarm');
@@ -152,6 +155,32 @@ export function SettingsScreen({
             ))}
           </View>
         )}
+      </FadeSlideView>
+
+      {/* Alarm Failsafe */}
+      <FadeSlideView delay={140} style={UI.cardElevated}>
+        <View style={styles.row}>
+          <BellOff size={18} color={COLORS.crimson} />
+          <Text style={styles.cardTitle}>{t.settings.alarmSafetyTitle}</Text>
+        </View>
+        <Text style={styles.subNote}>{t.settings.alarmSafetySub}</Text>
+        <SpringButton
+          style={[UI.dangerBtn, { marginTop: 12 }]}
+          onPress={async () => {
+            await onEmergencyStopAlarms();
+            setResetDone(true);
+            setTimeout(() => setResetDone(false), 2500);
+          }}
+        >
+          {resetDone ? (
+            <Check size={16} color={COLORS.mint} />
+          ) : (
+            <BellOff size={16} color={COLORS.crimson} />
+          )}
+          <Text style={{ color: resetDone ? COLORS.mint : COLORS.crimson, fontWeight: '800', fontSize: 13 }}>
+            {resetDone ? t.settings.emergencyResetDone : t.settings.emergencyResetBtn}
+          </Text>
+        </SpringButton>
       </FadeSlideView>
 
       {/* Backend Server URL (Online Mode) */}

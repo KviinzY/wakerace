@@ -49,6 +49,14 @@ export interface SystemRingtoneInfo {
   title: string;
 }
 
+export interface ActiveRingingAlarm {
+  isRinging: boolean;
+  alarmId: string;
+  title: string;
+  ringtoneUri: string;
+  startedAtMs: number;
+}
+
 export async function getDefaultAlarmRingtone(): Promise<SystemRingtoneInfo> {
   try {
     if (Platform.OS === 'android' && AndroidBlocker?.getDefaultAlarmRingtone) {
@@ -76,11 +84,19 @@ export async function scheduleAlarm(
   title: string,
   hour: number,
   minute: number,
-  ringtoneUri?: string | null
+  ringtoneUri?: string | null,
+  repeatDays?: number[] | null
 ): Promise<boolean> {
   try {
     if (Platform.OS === 'android' && AndroidBlocker?.scheduleAlarm) {
-      await AndroidBlocker.scheduleAlarm(alarmId, title, hour, minute, ringtoneUri ?? null);
+      await AndroidBlocker.scheduleAlarm(
+        alarmId,
+        title,
+        hour,
+        minute,
+        ringtoneUri ?? null,
+        repeatDays ?? null
+      );
       return true;
     }
     await Notifications.scheduleNotificationAsync({
@@ -158,13 +174,54 @@ export async function consumePendingAlarmId(): Promise<string | null> {
   return null;
 }
 
+export async function getActiveRingingAlarm(): Promise<ActiveRingingAlarm | null> {
+  try {
+    if (Platform.OS === 'android' && AndroidBlocker?.getActiveRingingAlarm) {
+      const res = await AndroidBlocker.getActiveRingingAlarm();
+      if (res?.isRinging) {
+        return {
+          isRinging: true,
+          alarmId: String(res.alarmId || ''),
+          title: String(res.title || 'WakeRace Alarm'),
+          ringtoneUri: String(res.ringtoneUri || 'default'),
+          startedAtMs: Number(res.startedAtMs || 0),
+        };
+      }
+    }
+  } catch {}
+  return null;
+}
+
+export async function pruneScheduledAlarms(validIds: string[]): Promise<boolean> {
+  try {
+    if (Platform.OS === 'android' && AndroidBlocker?.pruneScheduledAlarms) {
+      return Boolean(await AndroidBlocker.pruneScheduledAlarms(validIds));
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function cancelAllAlarms(): Promise<boolean> {
+  try {
+    if (Platform.OS === 'android' && AndroidBlocker?.cancelAllAlarms) {
+      return Boolean(await AndroidBlocker.cancelAllAlarms());
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function startAlarmRinging(
+  alarmId: string | null,
   title: string,
   ringtoneUri?: string | null
 ): Promise<boolean> {
   try {
     if (Platform.OS === 'android' && AndroidBlocker?.startAlarmRinging) {
-      await AndroidBlocker.startAlarmRinging(title, ringtoneUri ?? null);
+      await AndroidBlocker.startAlarmRinging(alarmId ?? null, title, ringtoneUri ?? null);
       return true;
     }
     return false;
