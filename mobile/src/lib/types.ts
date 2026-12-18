@@ -4,7 +4,11 @@ export type PoseExerciseKind =
   | 'squats'
   | 'situps'
   | 'jumping_jacks'
-  | 'plank_seconds';
+  | 'plank_seconds'
+  | 'high_knees'
+  | 'lunges'
+  | 'burpees'
+  | 'wall_sit_seconds';
 
 export type PhotoPreset =
   | 'made_bed'
@@ -78,6 +82,7 @@ export interface BlockedAppSpec {
 }
 
 export type BlockDurationMode =
+  | { mode: 'minutes'; minutes: number }
   | { mode: 'hours'; hours: number }
   | { mode: 'until_end_of_day' }
   | { mode: 'until_redemption' };
@@ -147,6 +152,10 @@ export interface UserProfile {
   vacation_passes: number;
   completed_challenges: number;
   is_guest: boolean;
+  friend_code?: string;
+  active_start_hour?: number;
+  active_end_hour?: number;
+  tz_offset_minutes?: number;
 }
 
 export interface RoomSummary {
@@ -291,6 +300,122 @@ export interface RoomChatMessage {
   created_at: string;
 }
 
+export type FriendChallengeKind = 'mandatory_daily' | 'custom_offer' | 'live_duel' | 'uno_reverse';
+export type FriendChallengeStatus =
+  | 'pending_offer'
+  | 'counter_offered'
+  | 'active'
+  | 'completed'
+  | 'failed'
+  | 'declined';
+
+export interface FriendChallenge {
+  id: string;
+  sender_id: string;
+  sender_name: string;
+  recipient_id: string;
+  recipient_name: string;
+  kind: FriendChallengeKind;
+  status: FriendChallengeStatus;
+  turn_user_id: string;
+  mission: MissionStep;
+  punishment: PunishmentConfig;
+  deadline_minutes: number;
+  created_at: string;
+  accepted_at?: string | null;
+  expires_at?: string | null;
+  completed_at?: string | null;
+  sender_elapsed_ms?: number | null;
+  recipient_elapsed_ms?: number | null;
+  sender_failed: boolean;
+  recipient_failed: boolean;
+  winner_id?: string | null;
+  reverse_available: boolean;
+  reverse_used: boolean;
+  parent_challenge_id?: string | null;
+  note?: string | null;
+}
+
+export interface FriendH2HStats {
+  sent_completed: number;
+  sent_failed: number;
+  received_completed: number;
+  received_failed: number;
+  duels_won: number;
+  duels_lost: number;
+  friend_dodged: number;
+  you_dodged: number;
+}
+
+export interface FriendInfo {
+  user_id: string;
+  username: string;
+  display_name: string;
+  friend_code: string;
+  elo: number;
+  streak: number;
+  mutual_streak: number;
+  active_start_hour: number;
+  active_end_hour: number;
+  today_reps: number;
+  total_reps: number;
+  weekly_points: number;
+  h2h: FriendH2HStats;
+  mandatory_sent_today: boolean;
+  offers_sent_today: number;
+}
+
+export interface FriendRequestItem {
+  id: string;
+  from_user_id: string;
+  from_username: string;
+  from_display_name: string;
+  from_friend_code: string;
+  to_user_id: string;
+  to_username: string;
+  to_display_name: string;
+  created_at: string;
+}
+
+export interface ActivityFeedItem {
+  id: string;
+  user_id: string;
+  username: string;
+  display_name: string;
+  kind: string;
+  summary: string;
+  reps_count: number;
+  hype_count: number;
+  roast_count: number;
+  my_reaction?: 'hype' | 'roast' | string | null;
+  created_at: string;
+}
+
+export interface WeeklyLeaderboardEntry {
+  user_id: string;
+  username: string;
+  display_name: string;
+  is_me: boolean;
+  weekly_points: number;
+  weekly_reps: number;
+  streak: number;
+  duels_won: number;
+  rank: number;
+}
+
+export interface FriendsHubResponse {
+  my_friend_code: string;
+  active_start_hour: number;
+  active_end_hour: number;
+  tz_offset_minutes: number;
+  friends: FriendInfo[];
+  incoming_requests: FriendRequestItem[];
+  outgoing_requests: FriendRequestItem[];
+  challenges: FriendChallenge[];
+  feed: ActivityFeedItem[];
+  weekly_leaderboard: WeeklyLeaderboardEntry[];
+}
+
 export type ServerEvent =
   | { type: 'connected'; user_id: string }
   | { type: 'pong' }
@@ -310,4 +435,7 @@ export type ServerEvent =
   | { type: 'punishment_issued'; punishment: ActivePunishment }
   | { type: 'punishment_lifted'; punishment_id: string; user_id: string; room_id: string }
   | { type: 'room_chat_message'; message: RoomChatMessage }
-  | { type: 'room_updated'; room_id: string };
+  | { type: 'room_updated'; room_id: string }
+  | { type: 'friend_request_received'; to_user_id: string; request: FriendRequestItem }
+  | { type: 'friend_challenge_updated'; challenge: FriendChallenge }
+  | { type: 'activity_feed_updated'; item: ActivityFeedItem };

@@ -84,7 +84,7 @@ export function MathSprintRunner({
           onSubmitEditing={submit}
         />
         <TouchableOpacity style={UI.primaryBtn} onPress={submit}>
-          <Check size={18} color="#04120B" />
+          <Check size={18} color="#FFFFFF" />
         </TouchableOpacity>
       </View>
     </View>
@@ -319,7 +319,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
   },

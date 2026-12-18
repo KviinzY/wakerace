@@ -811,4 +811,253 @@ describe('poseMath anti-cheat', () => {
     }
     expect(st.reps).toBe(1);
   });
+
+  it('plank NEVER counts when squatting or crouching in side view', () => {
+    let st = createInitialPoseState();
+    const squat = blankLandmarks(0.95);
+    squat[0] = { x: 0.45, y: 0.25, visibility: 0.95 };
+    squat[12] = { x: 0.46, y: 0.36, visibility: 0.95 };
+    squat[14] = { x: 0.46, y: 0.48, visibility: 0.95 };
+    squat[16] = { x: 0.46, y: 0.56, visibility: 0.95 };
+    squat[24] = { x: 0.56, y: 0.66, visibility: 0.95 }; // hips deep
+    squat[26] = { x: 0.40, y: 0.68, visibility: 0.95 }; // bent knee (~80 deg)
+    squat[28] = { x: 0.50, y: 0.90, visibility: 0.95 };
+
+    for (let t = 0; t <= 3000; t += 150) {
+      st = stepPoseTracker(st, 'plank_seconds', squat, t);
+    }
+    expect(st.reps).toBe(0);
+    expect(st.phase).toBe('disarmed');
+  });
+
+  it('plank NEVER counts when crouching in front view', () => {
+    let st = createInitialPoseState();
+    const frontSquat = blankLandmarks(0.95);
+    frontSquat[0] = { x: 0.5, y: 0.22, visibility: 0.95 };
+    frontSquat[11] = { x: 0.36, y: 0.34, visibility: 0.95 };
+    frontSquat[12] = { x: 0.64, y: 0.34, visibility: 0.95 };
+    frontSquat[13] = { x: 0.33, y: 0.48, visibility: 0.95 };
+    frontSquat[14] = { x: 0.67, y: 0.48, visibility: 0.95 };
+    frontSquat[15] = { x: 0.36, y: 0.56, visibility: 0.95 };
+    frontSquat[16] = { x: 0.64, y: 0.56, visibility: 0.95 };
+    frontSquat[23] = { x: 0.40, y: 0.68, visibility: 0.95 }; // hips way below shoulders
+    frontSquat[24] = { x: 0.60, y: 0.68, visibility: 0.95 };
+    frontSquat[25] = { x: 0.38, y: 0.72, visibility: 0.95 };
+    frontSquat[26] = { x: 0.62, y: 0.72, visibility: 0.95 };
+
+    for (let t = 0; t <= 3000; t += 150) {
+      st = stepPoseTracker(st, 'plank_seconds', frontSquat, t);
+    }
+    expect(st.reps).toBe(0);
+    expect(st.phase).toBe('disarmed');
+  });
+
+  it('plank does NOT arm or count while actively climbing down onto the floor', () => {
+    let st = createInitialPoseState();
+    // Moving down across frames: each frame drops by 0.06
+    for (let i = 0; i < 6; i++) {
+      const descending = makeHorizontalPushupFrame(0.32 + i * 0.06, { x: -0.005, y: 0.15 });
+      st = stepPoseTracker(st, 'plank_seconds', descending, i * 200);
+    }
+    expect(st.phase).toBe('arming');
+    expect(st.reps).toBe(0);
+  });
+
+  it('counts pushup when user dips until only eyes/head-top peek at bottom edge then rises up', () => {
+    const makeUpFrame = (y: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05);
+      lm[0] = { x: 0.5, y: y - 0.06, visibility: 0.94 };
+      lm[2] = { x: 0.47, y: y - 0.09, visibility: 0.92 };
+      lm[5] = { x: 0.53, y: y - 0.09, visibility: 0.92 };
+      lm[11] = { x: 0.34, y, visibility: 0.92 };
+      lm[12] = { x: 0.66, y, visibility: 0.92 };
+      return lm;
+    };
+
+    let st = createInitialPoseState();
+    const up = makeUpFrame(0.42);
+    for (let t = 0; t <= 400; t += 100) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.phase).toBe('up');
+
+    // Bottom of pushup: shoulders, elbows, AND nose dropped below frame; only eyes/ears remain low!
+    const eyesOnlyLow = blankLandmarks(0.05);
+    eyesOnlyLow[2] = { x: 0.47, y: 0.84, visibility: 0.78 };
+    eyesOnlyLow[5] = { x: 0.53, y: 0.84, visibility: 0.78 };
+    eyesOnlyLow[7] = { x: 0.42, y: 0.85, visibility: 0.72 };
+    eyesOnlyLow[8] = { x: 0.58, y: 0.85, visibility: 0.72 };
+
+    st = stepPoseTracker(st, 'pushups', eyesOnlyLow, 650);
+    st = stepPoseTracker(st, 'pushups', eyesOnlyLow, 750);
+    expect(st.phase).toBe('down');
+
+    // Rise back up cleanly -> counts in 1 frame since edge-latched!
+    st = stepPoseTracker(st, 'pushups', up, 1050);
+    expect(st.reps).toBe(1);
+    expect(st.phase).toBe('up');
+  });
+
+  it('counts rapid 1-frame descent off bottom edge + 1-frame rise back into view', () => {
+    const makeFrame = (y: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05);
+      lm[0] = { x: 0.5, y: y - 0.06, visibility: 0.94 };
+      lm[11] = { x: 0.34, y, visibility: 0.92 };
+      lm[12] = { x: 0.66, y, visibility: 0.92 };
+      return lm;
+    };
+
+    let st = createInitialPoseState();
+    const up = makeFrame(0.44);
+    for (let t = 0; t <= 400; t += 100) {
+      st = stepPoseTracker(st, 'pushups', up, t);
+    }
+    expect(st.phase).toBe('up');
+
+    // Sudden rapid drop by +0.04 on one frame, then completely exits bottom edge
+    st = stepPoseTracker(st, 'pushups', makeFrame(0.50), 500);
+    st = stepPoseTracker(st, 'pushups', [], 650);
+    expect(st.phase).toBe('down');
+
+    // Pushes quickly back up
+    st = stepPoseTracker(st, 'pushups', up, 950);
+    expect(st.reps).toBe(1);
+  });
+
+  it('counts high_knees reps accurately when driving knees up to hip level', () => {
+    const makeFrame = (lKneeY: number, rKneeY: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05);
+      lm[11] = { x: 0.38, y: 0.25, visibility: 0.95 };
+      lm[12] = { x: 0.62, y: 0.25, visibility: 0.95 };
+      lm[23] = { x: 0.42, y: 0.52, visibility: 0.95 };
+      lm[24] = { x: 0.58, y: 0.52, visibility: 0.95 };
+      lm[25] = { x: 0.42, y: lKneeY, visibility: 0.95 };
+      lm[26] = { x: 0.58, y: rKneeY, visibility: 0.95 };
+      return lm;
+    };
+
+    let st = createInitialPoseState();
+    const stand = makeFrame(0.75, 0.75);
+    for (let t = 0; t <= 400; t += 100) {
+      st = stepPoseTracker(st, 'high_knees', stand, t);
+    }
+    expect(st.phase).toBe('up');
+
+    // Lift left knee up to hip height -> drop back down
+    const leftUp = makeFrame(0.50, 0.75);
+    st = stepPoseTracker(st, 'high_knees', leftUp, 550);
+    st = stepPoseTracker(st, 'high_knees', leftUp, 650);
+    expect(st.phase).toBe('down');
+    st = stepPoseTracker(st, 'high_knees', stand, 850);
+    expect(st.reps).toBe(1);
+
+    // Lift right knee up -> drop back down
+    const rightUp = makeFrame(0.75, 0.49);
+    st = stepPoseTracker(st, 'high_knees', rightUp, 1050);
+    st = stepPoseTracker(st, 'high_knees', rightUp, 1150);
+    st = stepPoseTracker(st, 'high_knees', stand, 1350);
+    expect(st.reps).toBe(2);
+  });
+
+  it('counts burpees only after full floor drop + upright hands-overhead finish', () => {
+    const stand = blankLandmarks(0.05);
+    stand[11] = { x: 0.40, y: 0.22, visibility: 0.95 };
+    stand[12] = { x: 0.60, y: 0.22, visibility: 0.95 };
+    stand[15] = { x: 0.36, y: 0.45, visibility: 0.95 };
+    stand[16] = { x: 0.64, y: 0.45, visibility: 0.95 };
+    stand[23] = { x: 0.43, y: 0.52, visibility: 0.95 };
+    stand[24] = { x: 0.57, y: 0.52, visibility: 0.95 };
+
+    let st = createInitialPoseState();
+    for (let t = 0; t <= 400; t += 100) {
+      st = stepPoseTracker(st, 'burpees', stand, t);
+    }
+    expect(st.phase).toBe('up');
+
+    // Drop to floor (shoulders at hip baseline height)
+    const floor = blankLandmarks(0.05);
+    floor[11] = { x: 0.36, y: 0.68, visibility: 0.92 };
+    floor[12] = { x: 0.64, y: 0.68, visibility: 0.92 };
+    floor[23] = { x: 0.42, y: 0.72, visibility: 0.92 };
+    floor[24] = { x: 0.58, y: 0.72, visibility: 0.92 };
+    st = stepPoseTracker(st, 'burpees', floor, 600);
+    st = stepPoseTracker(st, 'burpees', floor, 750);
+    st = stepPoseTracker(st, 'burpees', floor, 900);
+    expect(st.phase).toBe('down');
+
+    // Explode upright with hands overhead
+    const jumpUp = blankLandmarks(0.05);
+    jumpUp[11] = { x: 0.40, y: 0.20, visibility: 0.95 };
+    jumpUp[12] = { x: 0.60, y: 0.20, visibility: 0.95 };
+    jumpUp[15] = { x: 0.38, y: 0.08, visibility: 0.95 };
+    jumpUp[16] = { x: 0.62, y: 0.08, visibility: 0.95 };
+    jumpUp[23] = { x: 0.43, y: 0.50, visibility: 0.95 };
+    jumpUp[24] = { x: 0.57, y: 0.50, visibility: 0.95 };
+    st = stepPoseTracker(st, 'burpees', jumpUp, 1250);
+    st = stepPoseTracker(st, 'burpees', jumpUp, 1450);
+    st = stepPoseTracker(st, 'burpees', jumpUp, 1650);
+    expect(st.reps).toBe(1);
+  });
+
+  it('wall_sit_seconds counts steady 90-deg seated hold and rejects standing straight', () => {
+    // Standing straight must NEVER count
+    const standing = blankLandmarks(0.05);
+    standing[12] = { x: 0.50, y: 0.20, visibility: 0.95 };
+    standing[14] = { x: 0.50, y: 0.35, visibility: 0.95 };
+    standing[24] = { x: 0.50, y: 0.50, visibility: 0.95 };
+    standing[26] = { x: 0.50, y: 0.72, visibility: 0.95 };
+    standing[28] = { x: 0.50, y: 0.94, visibility: 0.95 };
+
+    let st = createInitialPoseState();
+    for (let t = 0; t <= 2500; t += 200) {
+      st = stepPoseTracker(st, 'wall_sit_seconds', standing, t);
+    }
+    expect(st.reps).toBe(0);
+    expect(st.phase).toBe('disarmed');
+
+    // Proper 90-degree wall sit in side view
+    const wallSit = blankLandmarks(0.05);
+    wallSit[12] = { x: 0.32, y: 0.30, visibility: 0.95 };
+    wallSit[14] = { x: 0.36, y: 0.44, visibility: 0.95 };
+    wallSit[24] = { x: 0.32, y: 0.62, visibility: 0.95 };
+    wallSit[26] = { x: 0.54, y: 0.63, visibility: 0.95 }; // ~90 deg knee angle!
+    wallSit[28] = { x: 0.54, y: 0.88, visibility: 0.95 };
+
+    st = createInitialPoseState();
+    for (let t = 0; t <= 3000; t += 200) {
+      st = stepPoseTracker(st, 'wall_sit_seconds', wallSit, t);
+    }
+    expect(st.phase).toBe('up');
+    expect(st.reps).toBeGreaterThanOrEqual(2);
+  });
+
+  it('lunges counts clean lower-body drop and rise', () => {
+    const makeLunge = (hipY: number, kneeX: number, kneeY: number): Landmark2D[] => {
+      const lm = blankLandmarks(0.05);
+      lm[12] = { x: 0.50, y: hipY - 0.28, visibility: 0.95 };
+      lm[14] = { x: 0.50, y: hipY - 0.14, visibility: 0.95 };
+      lm[24] = { x: 0.50, y: hipY, visibility: 0.95 };
+      lm[26] = { x: kneeX, y: kneeY, visibility: 0.95 };
+      lm[28] = { x: 0.50, y: 0.92, visibility: 0.95 };
+      return lm;
+    };
+
+    let st = createInitialPoseState();
+    const stand = makeLunge(0.50, 0.50, 0.72);
+    for (let t = 0; t <= 400; t += 100) {
+      st = stepPoseTracker(st, 'lunges', stand, t);
+    }
+    expect(st.phase).toBe('up');
+
+    const drop = makeLunge(0.64, 0.36, 0.68);
+    st = stepPoseTracker(st, 'lunges', drop, 600);
+    st = stepPoseTracker(st, 'lunges', drop, 750);
+    st = stepPoseTracker(st, 'lunges', drop, 900);
+    expect(st.phase).toBe('down');
+
+    st = stepPoseTracker(st, 'lunges', stand, 1150);
+    st = stepPoseTracker(st, 'lunges', stand, 1300);
+    st = stepPoseTracker(st, 'lunges', stand, 1450);
+    expect(st.reps).toBe(1);
+  });
 });

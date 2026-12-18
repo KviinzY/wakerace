@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { Accelerometer } from 'expo-sensors';
-import { Activity, Camera, ShieldAlert } from 'lucide-react-native';
+import { Activity, Camera, CheckCircle2, ShieldAlert } from 'lucide-react-native';
 import { COLORS, UI } from '../../theme';
 import { useI18n } from '../../i18n';
-import { playRepChime } from '../../lib/alarmAudio';
+import { playCoachCue } from '../../lib/alarmAudio';
 import { buildPoseCameraHtml } from '../../lib/nativeAiCameraHtml';
 import {
   createInitialPoseState,
@@ -15,6 +15,7 @@ import {
   stepPoseTracker,
 } from '../../lib/poseMath';
 import { PoseExerciseKind } from '../../lib/types';
+import { AnimatedNumberPop, AnimatedProgressBar } from '../Motion';
 
 const NativeWebView = Platform.OS === 'web' ? null : require('react-native-webview').WebView;
 
@@ -46,52 +47,137 @@ function feedbackLabel(
   lang: 'en' | 'sr',
   exercise: PoseExerciseKind
 ): string {
-  const isPushupOrPlank = exercise === 'pushups' || exercise === 'plank_seconds';
+  const isPlank = exercise === 'plank_seconds';
+  const isWallSit = exercise === 'wall_sit_seconds';
+  const isPushups = exercise === 'pushups';
   const isChairDips = exercise === 'chair_dips';
+  const isHighKnees = exercise === 'high_knees';
+  const isBurpees = exercise === 'burpees';
+  const isLunges = exercise === 'lunges';
   const enMap: Record<PoseFeedbackCode, string> = {
     camera_moving: 'Phone is moving — set it steady on the floor/wall!',
     body_not_visible: isChairDips
       ? 'Face or turn sideways to camera — keep shoulders & hips in frame'
-      : isPushupOrPlank
-        ? 'Front, side, or close-up view works — keep head & shoulders visible'
-        : 'Step back — full body or upper body + knees in view',
-    get_horizontal: 'Get down on the floor in a push-up plank (hands planted below shoulders)',
+      : isPlank
+        ? 'Show full plank sideways OR elbows + shoulders from front'
+        : isWallSit
+          ? 'Show your back against the wall — hips & knees in frame'
+          : isPushups
+            ? 'Front, side, or close-up view works — keep head & shoulders visible'
+            : 'Step back — full body or upper body + knees in view',
+    get_horizontal: isPlank
+      ? 'Get flat on the floor in a straight plank — no squatting or crouching!'
+      : 'Get down on the floor in a push-up plank (hands planted below shoulders)',
     straighten_body: isChairDips
       ? 'Straighten arms with hands planted on chair edge'
-      : 'Hold high plank — arms & body extended straight',
+      : isPlank
+        ? 'Hold hips level & body completely still to keep plank active'
+        : isWallSit
+          ? 'Keep your hips still at 90° — no standing up or bouncing!'
+          : 'Hold high plank — arms & body extended straight',
     stand_upright: isChairDips
       ? 'Plant hands on chair edge with hips in front of the seat'
       : 'Step back and stand upright inside the camera frame',
     lie_flat: 'Lie flat on your back with full body visible',
-    hold_to_arm: 'Hold starting position steady to arm...',
+    hold_to_arm: isPlank
+      ? 'Hold straight plank completely still to start timer...'
+      : isWallSit
+        ? 'Hold 90° wall sit completely still to start timer...'
+        : 'Hold starting position steady to arm...',
     ready_go_down: isChairDips
       ? 'Locked on! Dip hips down until elbows reach 90°'
-      : 'Locked on! Lower your chest down smoothly',
-    go_lower: isChairDips ? 'Go lower — dip hips closer to floor' : 'Go lower — drop your chest closer to the floor',
-    push_up: isChairDips ? 'Good! Press through hands to lock arms at top' : 'Good! Push all the way up to lock out',
+      : isPlank
+        ? 'Plank locked! Keep your core tight & stay steady!'
+        : isWallSit
+          ? 'Wall sit locked! Hold 90° knees steady & burn!'
+          : isHighKnees
+            ? 'Locked on! Drive alternating knees up to hip height!'
+            : isBurpees
+              ? 'Locked on! Drop to the floor, then jump up with hands high!'
+              : isLunges
+                ? 'Locked on! Step & drop into a deep lunge'
+                : 'Locked on! Lower your chest down smoothly',
+    go_lower: isChairDips
+      ? 'Go lower — dip hips closer to floor'
+      : isWallSit
+        ? 'Slide lower down the wall until knees bend near 90°'
+        : isBurpees
+          ? 'Drop all the way down to the floor!'
+          : isLunges
+            ? 'Drop back knee lower into a deeper lunge'
+            : 'Go lower — drop your chest closer to the floor',
+    push_up: isChairDips
+      ? 'Good! Press through hands to lock arms at top'
+      : isHighKnees
+        ? 'Good knee lift! Drop foot back down to count rep'
+        : isBurpees
+          ? 'Now explode upright with hands overhead!'
+          : isLunges
+            ? 'Drive up tall to finish the lunge!'
+            : 'Good! Push all the way up to lock out',
     rep_counted: 'Rep counted! Keep going!',
   };
   const srMap: Record<PoseFeedbackCode, string> = {
     camera_moving: 'Telefon se pomera — spusti ga mirno na pod ili policu!',
     body_not_visible: isChairDips
       ? 'Može i spreda i sa strane — neka se vide ramena i kukovi u kadru'
-      : isPushupOrPlank
-        ? 'Može spreda, sa strane ili iz blizine — neka se vide glava i ramena'
-        : 'Odmakni se malo da kamera vidi telo u kadru',
-    get_horizontal: 'Spusti se na pod u položaj za sklek (šake oslonjene ispod ramena)',
+      : isPlank
+        ? 'Stani u plank sa strane ili oslonjen na laktove/šake spreda'
+        : isWallSit
+          ? 'Nasloni leđa uza zid tako da se vide kukovi i kolena'
+          : isPushups
+            ? 'Može spreda, sa strane ili iz blizine — neka se vide glava i ramena'
+            : 'Odmakni se malo da kamera vidi telo u kadru',
+    get_horizontal: isPlank
+      ? 'Spusti se ravno u plank na pod — čučanj i savijanje se ne priznaju!'
+      : 'Spusti se na pod u položaj za sklek (šake oslonjene ispod ramena)',
     straighten_body: isChairDips
       ? 'Ispravi ruke dok si oslonjen na ivicu stolice'
-      : 'Zadrži gornji položaj za sklek — ruke i telo ispravljeni',
+      : isPlank
+        ? 'Drži kukove ravno i budi potpuno miran dok traje plank!'
+        : isWallSit
+          ? 'Drži kolena mirno na 90° — bez ustajanja i pomeranja!'
+          : 'Zadrži gornji položaj za sklek — ruke i telo ispravljeni',
     stand_upright: isChairDips
       ? 'Stavi šake na ivicu stolice i izvuci kukove ispred sedišta'
       : 'Odmakni se i stani uspravno u kadar kamere',
     lie_flat: 'Lezi ravno na leđa tako da se vidi celo telo',
-    hold_to_arm: 'Zadrži početni položaj mirno da se aktivira...',
+    hold_to_arm: isPlank
+      ? 'Zadrži ravan plank potpuno mirno da krene štoperica...'
+      : isWallSit
+        ? 'Zadrži izdržaj uza zid mirno da krene štoperica...'
+        : 'Zadrži početni položaj mirno da se aktivira...',
     ready_go_down: isChairDips
       ? 'Zaključano! Spusti kukove dole dok laktovi ne budu na 90°'
-      : 'Zaključano! Spusti grudi skroz do dole',
-    go_lower: isChairDips ? 'Spusti se niže — spusti kukove bliže podu' : 'Spusti se niže — približi grudi podu',
-    push_up: isChairDips ? 'Odlično! Izguri se rukama skroz gore' : 'Odlično! Izguri se skroz gore do kraja',
+      : isPlank
+        ? 'Plank aktivan! Drži stomak zategnut i ostani miran!'
+        : isWallSit
+          ? 'Izdržaj aktivan! Drži kolena na 90° i izdrži!'
+          : isHighKnees
+            ? 'Zaključano! Diži kolena visoko do nivoa kukova!'
+            : isBurpees
+              ? 'Zaključano! Spusti se skroz do poda pa skoči sa rukama gore!'
+              : isLunges
+                ? 'Zaključano! Spusti se duboko u iskorak'
+                : 'Zaključano! Spusti grudi skroz do dole',
+    go_lower: isChairDips
+      ? 'Spusti se niže — spusti kukove bliže podu'
+      : isWallSit
+        ? 'Spusti se niže uza zid dok kolena ne budu na ~90°'
+        : isBurpees
+          ? 'Spusti se skroz na pod u donji položaj!'
+          : isLunges
+            ? 'Spusti zadnje koleno niže u iskorak'
+            : 'Spusti se niže — približi grudi podu',
+    push_up: isChairDips
+      ? 'Odlično! Izguri se rukama skroz gore'
+      : isHighKnees
+        ? 'Odlično! Spusti nogu dole da se prizna ponavljanje'
+        : isBurpees
+          ? 'Sad skoči uspravno sa rukama iznad glave!'
+          : isLunges
+            ? 'Izguri se uspravno da završiš iskorak!'
+            : 'Odlično! Izguri se skroz gore do kraja',
     rep_counted: 'Ponavljanje priznato! Nastavi!',
   };
   return lang === 'sr' ? srMap[code] : enMap[code];
@@ -109,6 +195,7 @@ export function PoseExerciseRunner({
   const [viewMode, setViewMode] = useState<PoseViewMode>('none');
   const [feedbackCode, setFeedbackCode] = useState<PoseFeedbackCode>('body_not_visible');
   const [armPct, setArmPct] = useState(0);
+  const [repFlash, setRepFlash] = useState(false);
   const [statusMsg, setStatusMsg] = useState(
     lang === 'sr' ? 'Pokretanje AI kamere...' : 'Initializing AI pose camera...'
   );
@@ -124,13 +211,21 @@ export function PoseExerciseRunner({
 
   const poseHtml = useMemo(() => buildPoseCameraHtml(exercise), [exercise]);
 
+  const isTimedHold = exercise === 'plank_seconds' || exercise === 'wall_sit_seconds';
+
   const reportCount = (nextCount: number) => {
     setCount(nextCount);
+    setRepFlash(true);
+    setTimeout(() => setRepFlash(false), 320);
     onProgress(Math.min(100, Math.round((nextCount / Math.max(1, target)) * 100)));
     if (nextCount >= target && !completedRef.current) {
       completedRef.current = true;
-      playRepChime();
+      playCoachCue('complete');
       onComplete();
+    } else if (nextCount === Math.ceil(target / 2) && target >= 4) {
+      playCoachCue('milestone');
+    } else if (!isTimedHold) {
+      playCoachCue('rep');
     }
   };
 
@@ -267,16 +362,17 @@ export function PoseExerciseRunner({
             setPhase(nextState.phase);
             setViewMode(nextState.viewMode);
             setFeedbackCode(nextState.feedbackCode);
+            const armTargetMs =
+              isTimedHold ? 700 : exercise === 'pushups' || exercise === 'high_knees' ? 250 : 300;
             setArmPct(
               nextState.phase === 'arming'
-                ? Math.min(100, Math.round((nextState.armingMs / (exercise === 'pushups' ? 250 : 300)) * 100))
+                ? Math.min(100, Math.round((nextState.armingMs / armTargetMs) * 100))
                 : nextState.phase === 'up' || nextState.phase === 'down'
                   ? 100
                   : 0
             );
 
             if (nextState.reps > prevReps) {
-              playRepChime();
               reportCount(nextState.reps);
             }
 
@@ -358,28 +454,45 @@ export function PoseExerciseRunner({
         setArmPct(msg.armPct ?? 0);
         if (typeof msg.reps === 'number' && msg.reps > prevCountRef.current) {
           prevCountRef.current = msg.reps;
-          playRepChime();
           reportCount(msg.reps);
         }
       }
     } catch {}
   };
 
-  const title =
-    exercise === 'pushups'
-      ? t.missions.pose_pushups
-      : exercise === 'squats'
-        ? t.missions.pose_squats
-        : exercise === 'situps'
-          ? t.missions.pose_situps
-          : exercise === 'jumping_jacks'
-            ? t.missions.pose_jumping_jacks
-            : t.missions.pose_plank_seconds;
+  const titleMap: Record<PoseExerciseKind, string> = {
+    pushups: t.missions.pose_pushups,
+    chair_dips: t.missions.pose_chair_dips,
+    squats: t.missions.pose_squats,
+    situps: t.missions.pose_situps,
+    jumping_jacks: t.missions.pose_jumping_jacks,
+    plank_seconds: t.missions.pose_plank_seconds,
+    high_knees: t.missions.pose_high_knees,
+    lunges: t.missions.pose_lunges,
+    burpees: t.missions.pose_burpees,
+    wall_sit_seconds: t.missions.pose_wall_sit_seconds,
+  };
+  const title = titleMap[exercise];
 
   const pct = Math.min(100, Math.round((count / Math.max(1, target)) * 100));
   const isArmed = phase === 'up' || phase === 'down';
   const isArming = phase === 'arming';
   const coachColor = isArmed ? COLORS.mint : isArming ? COLORS.amber : COLORS.crimson;
+  const remaining = Math.max(0, target - count);
+  const milestoneMsg =
+    count >= target
+      ? null
+      : remaining > 0 && remaining <= (isTimedHold ? 5 : 3)
+        ? lang === 'sr'
+          ? `Još samo ${remaining}${isTimedHold ? 's' : ''}!`
+          : `Final ${remaining}${isTimedHold ? 's' : ' reps'}!`
+        : pct >= 50 && count > 0
+          ? lang === 'sr'
+            ? 'Pola gotovo — drži tempo!'
+            : 'Halfway there — keep pushing!'
+          : null;
+  const steadyOk = feedbackCode !== 'camera_moving';
+  const postureOk = isArmed || (isArming && feedbackCode === 'hold_to_arm');
 
   return (
     <View style={UI.cardElevated}>
@@ -390,15 +503,27 @@ export function PoseExerciseRunner({
         </View>
         <Text style={styles.counter}>
           {count} / {target}
-          {exercise === 'plank_seconds' ? 's' : ''}
+          {isTimedHold ? 's' : ''}
         </Text>
       </View>
 
-      <View style={styles.progressTrack}>
-        <View style={[styles.progressFill, { width: `${pct}%` }]} />
-      </View>
+      <AnimatedProgressBar
+        pct={pct}
+        color={COLORS.mint}
+        trackColor={COLORS.surface}
+        height={8}
+        style={{ marginBottom: 12 }}
+      />
 
-      <View style={styles.cameraBox}>
+      <View
+        style={[
+          styles.cameraBox,
+          {
+            borderColor: repFlash ? '#6EFFD8' : coachColor,
+            borderWidth: repFlash || isArmed ? 2.5 : 1.5,
+          },
+        ]}
+      >
         {Platform.OS === 'web' ? (
           <View style={styles.webCamWrap}>
             {React.createElement('video', {
@@ -476,6 +601,50 @@ export function PoseExerciseRunner({
             )}
           </View>
         )}
+
+        {/* Glanceable Top-Right Big Counter HUD */}
+        <View style={[styles.hudCounterPill, repFlash && { borderColor: COLORS.mint, backgroundColor: '#169C6B' }]}>
+          <AnimatedNumberPop value={`${count}/${target}${isTimedHold ? 's' : ''}`} style={styles.hudCounterText} />
+        </View>
+
+        {milestoneMsg && isArmed && (
+          <View style={styles.milestoneBadge}>
+            <Text style={styles.milestoneText}>{milestoneMsg}</Text>
+          </View>
+        )}
+      </View>
+
+      {/* Pre-Workout & Live Form Checklist Chips */}
+      <View style={styles.checkRow}>
+        {[
+          [lang === 'sr' ? 'Mirna kamera' : 'Steady', steadyOk],
+          [lang === 'sr' ? 'Pravilan stav' : 'Posture', postureOk],
+          [
+            viewMode === 'front'
+              ? lang === 'sr'
+                ? 'Spreda'
+                : 'Front AI'
+              : viewMode === 'side'
+                ? lang === 'sr'
+                  ? 'Sa strane'
+                  : 'Side AI'
+                : lang === 'sr'
+                  ? 'Detekcija'
+                  : 'Tracking',
+            cameraReady && isArmed,
+          ],
+        ].map(([lbl, ok]) => (
+          <View
+            key={String(lbl)}
+            style={[
+              styles.checkChip,
+              ok ? { borderColor: 'rgba(46,229,181,0.45)', backgroundColor: COLORS.mintSoft } : null,
+            ]}
+          >
+            <CheckCircle2 size={11} color={ok ? COLORS.mint : COLORS.textDim} />
+            <Text style={[styles.checkTxt, ok ? { color: COLORS.mint } : null]}>{lbl}</Text>
+          </View>
+        ))}
       </View>
 
       {/* Live Anti-Cheat Coaching Badge */}
@@ -569,4 +738,46 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   viewBadgeText: { color: COLORS.mint, fontSize: 10, fontWeight: '900', letterSpacing: 0.7 },
+  hudCounterPill: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    backgroundColor: 'rgba(23, 25, 30, 0.84)',
+    borderWidth: 1.5,
+    borderColor: COLORS.mint,
+    borderRadius: 14,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+  },
+  hudCounterText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  milestoneBadge: {
+    position: 'absolute',
+    bottom: 10,
+    alignSelf: 'center',
+    backgroundColor: COLORS.primary,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  milestoneText: { color: '#FFFFFF', fontSize: 11, fontWeight: '900' },
+  checkRow: { flexDirection: 'row', gap: 6, marginTop: 10 },
+  checkChip: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: COLORS.glass,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingVertical: 5,
+    paddingHorizontal: 6,
+  },
+  checkTxt: { color: COLORS.textDim, fontSize: 10, fontWeight: '800' },
 });

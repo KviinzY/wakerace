@@ -14,16 +14,20 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   AlarmClock,
+  Award,
   Download,
   ExternalLink,
   Home,
   RefreshCw,
   Settings,
   ShieldAlert,
+  Swords,
   Users,
 } from 'lucide-react-native';
 import { COLORS, UI } from './src/theme';
 import { I18nProvider, useI18n } from './src/i18n';
+import { loadCoachAudioPref } from './src/lib/alarmAudio';
+import { findNextAlarmOccurrence } from './src/lib/alarmTime';
 import { ApiClient } from './src/lib/api';
 import { APP_VERSION, AppUpdateInfo, checkForAppUpdate } from './src/lib/autoUpdater';
 import { WakeRaceSocket } from './src/lib/ws';
@@ -65,6 +69,8 @@ import {
 import {
   ActivePunishment,
   DailyDropsConfig,
+  FriendChallenge,
+  FriendsHubResponse,
   MissionStep,
   newUuid,
   PhotoProofSubmission,
@@ -75,12 +81,29 @@ import {
   SharedAlarm,
   UserProfile,
 } from './src/lib/types';
+import {
+  computeDailyQuests,
+  computeDayGrade,
+  computeDayReps,
+  computeUnlockedBadges,
+  computeWeeklySyncPayload,
+  computeXpAndRank,
+  createEmptyRecapState,
+  createEmptyRecord,
+  formatLocalDateKey,
+  loadRecapState,
+  RecapState,
+  recordChallengeFailure,
+  recordMissionCompletion,
+} from './src/lib/recapStore';
 import { TopographicBackdrop } from './src/components/TopographicBackdrop';
 import { FadeSlideView, SlidingTabBar, SpringButton } from './src/components/Motion';
 import { PermissionsGateScreen } from './src/screens/PermissionsGateScreen';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { SoloAlarmsScreen } from './src/screens/SoloAlarmsScreen';
+import { DailyRecapScreen } from './src/screens/DailyRecapScreen';
+import { FriendsScreen } from './src/screens/FriendsScreen';
 import { RoomsScreen } from './src/screens/RoomsScreen';
 import { RoomDetailScreen } from './src/screens/RoomDetailScreen';
 import { AlarmBuilderModal } from './src/components/AlarmBuilderModal';
@@ -107,7 +130,11 @@ function WakeRaceShell() {
   const [scheduledDrops, setScheduledDrops] = useState<ScheduledDailyDrop[]>([]);
   const [showSoloBuilder, setShowSoloBuilder] = useState(false);
   const [showOnlineSoloView, setShowOnlineSoloView] = useState(false);
-  const [tab, setTab] = useState<'home' | 'rooms' | 'penalties' | 'settings'>('home');
+  const [showOnlineRecap, setShowOnlineRecap] = useState(false);
+  const [tab, setTab] = useState<'home' | 'recap' | 'friends' | 'rooms' | 'penalties' | 'settings'>('home');
+  const [recap, setRecap] = useState<RecapState>(() => createEmptyRecapState());
+  const [friendsHub, setFriendsHub] = useState<FriendsHubResponse | null>(null);
+  const [friendsLoading, setFriendsLoading] = useState(false);
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [builderRoomId, setBuilderRoomId] = useState<string | null>(null);
 
@@ -129,8 +156,14 @@ function WakeRaceShell() {
   const [liveRaceState, setLiveRaceState] = useState<{
     race: RaceSummary;
     alarm: SharedAlarm;
+    friendChallenge?: FriendChallenge;
   } | null>(null);
   const [pendingPeerProof, setPendingPeerProof] = useState<PhotoProofSubmission | null>(null);
+  const [wakeCheckModal, setWakeCheckModal] = useState<{
+    alarm: SharedAlarm;
+    secondsLeft: number;
+  } | null>(null);
+  const wakeCheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const api = useMemo(() => new ApiClient(serverUrl, token), [serverUrl, token]);
   const wsRef = useRef<WakeRaceSocket | null>(null);
@@ -262,6 +295,8 @@ function WakeRaceShell() {
 
   useEffect(() => {
     refreshSoloState().catch(() => {});
+    loadRecapState().then(setRecap).catch(() => {});
+    loadCoachAudioPref().catch(() => {});
     loadAppMode()
       .then((savedMode) => {
         if (savedMode === 'solo') setAppMode('solo');
@@ -293,6 +328,33 @@ function WakeRaceShell() {
       .catch(() => {});
   }, []);
 
+  const syncStatsToServer = async (
+    nextRecap: RecapState,
+    eventSummary?: string,
+    eventKind?: string,
+    eventReps?: number
+  ) => {
+    if (!token) return;
+    const payload = computeWeeklySyncPayload(nextRecap);
+    await api
+      .syncStats({
+        ...payload,
+        ...(eventSummary ? { event_summary: eventSummary, event_kind: eventKind, event_reps: eventReps } : {}),
+      })
+      .catch(() => {});
+  };
+
+  const refreshFriendsHub = async () => {
+    if (!token) return;
+    setFriendsLoading(true);
+    try {
+      const hub = await api.getFriendsHub();
+      setFriendsHub(hub);
+    } catch {} finally {
+      setFriendsLoading(false);
+    }
+  };
+
   const refreshData = async () => {
     const soloRes = await refreshSoloState(true);
     const validIds = [...(soloRes?.validSoloIds ?? [])];
@@ -301,14 +363,16 @@ function WakeRaceShell() {
       return;
     }
     try {
-      const [r, p, me] = await Promise.all([
+      const [r, p, me, hub] = await Promise.all([
         api.listRooms(),
         api.getActivePunishments(),
         api.me(),
+        api.getFriendsHub().catch(() => null),
       ]);
       setRooms(r);
       setPunishments(p);
       setUser(me);
+      if (hub) setFriendsHub(hub);
 
       // Sync all room alarms into foreground watcher + native Android AlarmManager
       const roomDetails = await Promise.all(r.map((rm) => api.getRoom(rm.id).catch(() => null)));
@@ -353,6 +417,12 @@ function WakeRaceShell() {
       } else if (ev.type === 'punishment_lifted') {
         stopAppBlock(ev.punishment_id).catch(() => {});
         refreshData();
+      } else if (
+        ev.type === 'friend_request_received' ||
+        ev.type === 'friend_challenge_updated' ||
+        ev.type === 'activity_feed_updated'
+      ) {
+        refreshFriendsHub().catch(() => {});
       }
     });
     wsRef.current = sock;
@@ -727,9 +797,69 @@ function WakeRaceShell() {
 
   const handleEmergencyStopAlarms = async () => {
     setRingingState(null);
+    setWakeCheckModal(null);
+    if (wakeCheckTimerRef.current) {
+      clearTimeout(wakeCheckTimerRef.current);
+      wakeCheckTimerRef.current = null;
+    }
     await stopAlarmRinging().catch(() => {});
     await cancelAllAlarms().catch(() => {});
     await refreshData();
+  };
+
+  const scheduleWakeUpCheck = (alarm: SharedAlarm) => {
+    const mins = alarm.wake_up_check_minutes;
+    if (!mins || mins <= 0) return;
+    if (wakeCheckTimerRef.current) clearTimeout(wakeCheckTimerRef.current);
+    wakeCheckTimerRef.current = setTimeout(() => {
+      setWakeCheckModal({ alarm, secondsLeft: 60 });
+    }, mins * 60_000);
+  };
+
+  useEffect(() => {
+    if (!wakeCheckModal) return;
+    const id = setInterval(() => {
+      setWakeCheckModal((prev) => {
+        if (!prev) return null;
+        if (prev.secondsLeft <= 1) {
+          const runner = activeProfile ?? soloUser ?? createDefaultSoloProfile();
+          const reRace = buildLocalSoloRace(prev.alarm, runner);
+          setRingingState({ race: reRace, alarm: prev.alarm });
+          return null;
+        }
+        return { ...prev, secondsLeft: prev.secondsLeft - 1 };
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [!!wakeCheckModal, activeProfile, soloUser]);
+
+  const handleStartFriendChallenge = (ch: FriendChallenge) => {
+    const runner = activeProfile ?? soloUser ?? createDefaultSoloProfile();
+    const challengeAlarm: SharedAlarm = {
+      id: ch.id,
+      room_id: SOLO_ROOM_ID,
+      title:
+        ch.kind === 'live_duel'
+          ? `1v1 Duel vs ${ch.sender_id === runner.id ? ch.recipient_name : ch.sender_name}`
+          : `Dare from ${ch.sender_name}`,
+      hour: new Date().getHours(),
+      minute: new Date().getMinutes(),
+      repeat_days: [],
+      timezone_mode: 'local_time',
+      enabled: false,
+      sound: 'apple_radar',
+      is_local_solo: true,
+      fade_in_secs: 0,
+      lock_window_minutes: 0,
+      race_timeout_minutes: ch.deadline_minutes || 30,
+      wake_up_check_minutes: null,
+      missions: [ch.mission],
+      loser_rule: { type: 'dnf_only' },
+      punishments: [ch.punishment],
+      created_at: ch.created_at,
+    };
+    const race = buildLocalSoloRace(challengeAlarm, runner);
+    setLiveRaceState({ race, alarm: challengeAlarm, friendChallenge: ch });
   };
 
   if (ringingState) {
@@ -764,6 +894,7 @@ function WakeRaceShell() {
   if (liveRaceState) {
     const isOfflineSoloRace =
       !!liveRaceState.alarm.is_local_solo || liveRaceState.alarm.room_id === SOLO_ROOM_ID;
+    const fc = liveRaceState.friendChallenge;
     return (
       <LiveRaceScreen
         api={api}
@@ -771,24 +902,94 @@ function WakeRaceShell() {
         alarm={liveRaceState.alarm}
         race={liveRaceState.race}
         offlineSolo={isOfflineSoloRace}
-        onLocalComplete={async () => {
+        onLocalComplete={async (elapsedMs) => {
+          const elapsedSecs = Math.max(1, Math.round(elapsedMs / 1000));
+          if (fc) {
+            const updatedFc = await api.completeFriendChallenge(fc.id, elapsedMs).catch(() => null);
+            const nextRecap = await recordMissionCompletion({
+              missions: liveRaceState.alarm.missions,
+              source: fc.kind === 'live_duel' ? 'duel' : 'friend',
+              elapsedSecs,
+              won: updatedFc ? updatedFc.winner_id === raceRunnerProfile.id : true,
+              currentStreak: raceRunnerProfile.streak,
+            });
+            setRecap(nextRecap);
+            await syncStatsToServer(nextRecap);
+            await refreshFriendsHub();
+            const freshPuns = await api.getActivePunishments().catch(() => []);
+            setPunishments(freshPuns);
+            await engageNativePunishments(freshPuns);
+            return;
+          }
           const res = await applySoloRaceOutcome(
             liveRaceState.alarm,
             soloUser ?? raceRunnerProfile,
             'completed'
           );
           setSoloUser(res.user);
+          const source = liveRaceState.alarm.id.startsWith('drop-')
+            ? 'daily_drop'
+            : liveRaceState.alarm.id.startsWith('quick-')
+              ? 'quick'
+              : 'alarm';
+          const nextRecap = await recordMissionCompletion({
+            missions: liveRaceState.alarm.missions,
+            source,
+            elapsedSecs,
+            currentStreak: res.user.streak,
+          });
+          setRecap(nextRecap);
+          const todayKey = formatLocalDateKey();
+          const dayRec = nextRecap.days[todayKey] ?? createEmptyRecord();
+          await syncStatsToServer(
+            nextRecap,
+            `Completed ${liveRaceState.alarm.title} in ${elapsedSecs}s`,
+            source,
+            computeDayReps(dayRec)
+          );
+          if (source === 'alarm') scheduleWakeUpCheck(liveRaceState.alarm);
         }}
         onLocalForfeit={async () => {
+          if (fc) {
+            await api.failFriendChallenge(fc.id).catch(() => {});
+            const nextRecap = await recordChallengeFailure(
+              fc.kind === 'live_duel' ? 'duel' : 'friend'
+            );
+            setRecap(nextRecap);
+            await syncStatsToServer(nextRecap);
+            const freshPuns = await api.getActivePunishments().catch(() => []);
+            setPunishments(freshPuns);
+            await engageNativePunishments(freshPuns);
+            await refreshFriendsHub();
+            return;
+          }
           const res = await applySoloRaceOutcome(
             liveRaceState.alarm,
             soloUser ?? raceRunnerProfile,
             'forfeit'
           );
           setSoloUser(res.user);
+          const nextRecap = await recordChallengeFailure('alarm');
+          setRecap(nextRecap);
           const refreshed = await loadSoloPunishments();
           setSoloPunishments(refreshed);
           await engageNativePunishments(res.newPunishments);
+        }}
+        onOnlineComplete={async (elapsedMs) => {
+          const nextRecap = await recordMissionCompletion({
+            missions: liveRaceState.alarm.missions,
+            source: 'alarm',
+            elapsedSecs: Math.max(1, Math.round(elapsedMs / 1000)),
+            currentStreak: raceRunnerProfile.streak,
+          });
+          setRecap(nextRecap);
+          await syncStatsToServer(
+            nextRecap,
+            `Won live alarm race "${liveRaceState.alarm.title}" in ${Math.max(1, Math.round(elapsedMs / 1000))}s`,
+            'alarm',
+            computeDayReps(nextRecap.days[formatLocalDateKey()] ?? createEmptyRecord())
+          );
+          scheduleWakeUpCheck(liveRaceState.alarm);
         }}
         pendingPeerProof={pendingPeerProof}
         onClearPeerProof={() => setPendingPeerProof(null)}
@@ -841,7 +1042,7 @@ function WakeRaceShell() {
               }}
             >
               {downloadingUpdate ? (
-                <ActivityIndicator color="#041A13" />
+                <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <Text style={UI.mintBtnText}>{t.update.installBtn}</Text>
               )}
@@ -895,6 +1096,9 @@ function WakeRaceShell() {
           if (joinedRoomId) {
             setSelectedRoomId(joinedRoomId);
             setTab('rooms');
+          } else {
+            setSelectedRoomId(null);
+            setTab('home');
           }
         }}
         onEnterSoloMode={handleEnterSoloMode}
@@ -902,14 +1106,64 @@ function WakeRaceShell() {
     );
   }
 
+  const todayRec = recap.days[formatLocalDateKey()] ?? createEmptyRecord();
+  const todayGrade = computeDayGrade(todayRec);
+  const todayReps = computeDayReps(todayRec);
+  const unlockedBadgesCount = computeUnlockedBadges(
+    recap,
+    (activeProfile ?? soloUser)?.streak ?? 0
+  ).filter((b) => b.unlocked).length;
+  const questsDoneCount = computeDailyQuests(todayRec).filter((q) => q.done).length;
+  const xpRank = computeXpAndRank(recap);
+  const rankName =
+    xpRank.rankId === 'diamond'
+      ? t.recap.rankDiamond
+      : xpRank.rankId === 'platinum'
+        ? t.recap.rankPlatinum
+        : xpRank.rankId === 'gold'
+          ? t.recap.rankGold
+          : xpRank.rankId === 'silver'
+            ? t.recap.rankSilver
+            : t.recap.rankBronze;
+  const rankLabel = `${rankName} Lv.${xpRank.level}`;
+  const nextAlarm = findNextAlarmOccurrence(
+    appMode === 'solo' ? soloAlarms : combinedAlarms
+  );
+
+  const pendingFriendActionCount =
+    (friendsHub?.incoming_requests.length ?? 0) +
+    (friendsHub?.challenges.filter((c) => {
+      if (!user) return false;
+      if (c.status === 'active') {
+        if (c.kind === 'live_duel') {
+          const iDone =
+            (c.sender_id === user.id && c.sender_elapsed_ms != null) ||
+            (c.recipient_id === user.id && c.recipient_elapsed_ms != null);
+          return !iDone;
+        }
+        return c.recipient_id === user.id;
+      }
+      return (
+        (c.status === 'pending_offer' || c.status === 'counter_offered') &&
+        c.turn_user_id === user.id
+      );
+    }).length ?? 0);
+
   const navItems =
     appMode === 'solo'
       ? [
           {
             key: 'home' as const,
-            label: t.solo.soloBadge,
+            label: 'Solo',
             renderIcon: (active: boolean) => (
-              <AlarmClock size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
+              <AlarmClock size={19} color={active ? COLORS.primary : COLORS.textMuted} />
+            ),
+          },
+          {
+            key: 'recap' as const,
+            label: t.nav.recap,
+            renderIcon: (active: boolean) => (
+              <Award size={19} color={active ? COLORS.primary : COLORS.textMuted} />
             ),
           },
           {
@@ -917,14 +1171,14 @@ function WakeRaceShell() {
             label: t.nav.punishments,
             badge: mergedPunishments.length > 0,
             renderIcon: (active: boolean) => (
-              <ShieldAlert size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
+              <ShieldAlert size={19} color={active ? COLORS.primary : COLORS.textMuted} />
             ),
           },
           {
             key: 'settings' as const,
             label: t.nav.settings,
             renderIcon: (active: boolean) => (
-              <Settings size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
+              <Settings size={19} color={active ? COLORS.primary : COLORS.textMuted} />
             ),
           },
         ]
@@ -933,14 +1187,22 @@ function WakeRaceShell() {
             key: 'home' as const,
             label: t.nav.home,
             renderIcon: (active: boolean) => (
-              <Home size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
+              <Home size={19} color={active ? COLORS.primary : COLORS.textMuted} />
+            ),
+          },
+          {
+            key: 'friends' as const,
+            label: t.nav.friends,
+            badge: pendingFriendActionCount > 0,
+            renderIcon: (active: boolean) => (
+              <Swords size={19} color={active ? COLORS.primary : COLORS.textMuted} />
             ),
           },
           {
             key: 'rooms' as const,
             label: t.nav.rooms,
             renderIcon: (active: boolean) => (
-              <Users size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
+              <Users size={19} color={active ? COLORS.primary : COLORS.textMuted} />
             ),
           },
           {
@@ -948,21 +1210,21 @@ function WakeRaceShell() {
             label: t.nav.punishments,
             badge: mergedPunishments.length > 0,
             renderIcon: (active: boolean) => (
-              <ShieldAlert size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
+              <ShieldAlert size={19} color={active ? COLORS.primary : COLORS.textMuted} />
             ),
           },
           {
             key: 'settings' as const,
             label: t.nav.settings,
             renderIcon: (active: boolean) => (
-              <Settings size={19} color={active ? '#FFFFFF' : COLORS.textMuted} />
+              <Settings size={19} color={active ? COLORS.primary : COLORS.textMuted} />
             ),
           },
         ];
 
   return (
     <View style={{ flex: 1 }}>
-      <FadeSlideView key={`${appMode}-${tab}-${selectedRoomId ?? 'root'}-${showOnlineSoloView ? 'solo' : 'main'}`} style={{ flex: 1 }}>
+      <FadeSlideView key={`${appMode}-${tab}-${selectedRoomId ?? 'root'}-${showOnlineSoloView ? 'solo' : showOnlineRecap ? 'recap' : 'main'}`} style={{ flex: 1 }}>
         {tab === 'home' &&
           (appMode === 'solo' || showOnlineSoloView ? (
             <View style={{ flex: 1 }}>
@@ -994,6 +1256,14 @@ function WakeRaceShell() {
                 onRerollDailyDrops={handleRerollDailyDrops}
                 onTestDropNow={handleTestDropNow}
                 onOpenPunishments={() => setTab('penalties')}
+                todayGrade={todayGrade}
+                todayReps={todayReps}
+                questsDoneCount={questsDoneCount}
+                rankLabel={rankLabel}
+                nextAlarm={nextAlarm}
+                onOpenRecap={() =>
+                  appMode === 'solo' ? setTab('recap') : setShowOnlineRecap(true)
+                }
                 onSwitchOnline={() => {
                   setAllAlarms([]);
                   const keepIds = [
@@ -1010,12 +1280,26 @@ function WakeRaceShell() {
                 }}
               />
             </View>
+          ) : appMode === 'online' && showOnlineRecap ? (
+            <DailyRecapScreen
+              recap={recap}
+              streak={user?.streak ?? 0}
+              displayName={user?.display_name ?? 'Racer'}
+              onBack={() => setShowOnlineRecap(false)}
+            />
           ) : (
             <HomeScreen
               user={user!}
               rooms={rooms}
               activePunishments={mergedPunishments}
               soloAlarmCount={soloAlarms.length}
+              todayGrade={todayGrade}
+              todayReps={todayReps}
+              unlockedBadgesCount={unlockedBadgesCount}
+              questsDoneCount={questsDoneCount}
+              rankLabel={rankLabel}
+              nextAlarm={nextAlarm}
+              pendingFriendsCount={pendingFriendActionCount}
               simulating={simulating}
               onCreateParty={handleQuickCreateParty}
               onJoinParty={handleQuickJoinParty}
@@ -1027,8 +1311,35 @@ function WakeRaceShell() {
               }}
               onOpenPunishments={() => setTab('penalties')}
               onOpenSoloAlarms={() => setShowOnlineSoloView(true)}
+              onOpenRecap={() => setShowOnlineRecap(true)}
+              onOpenFriends={() => {
+                setTab('friends');
+                refreshFriendsHub().catch(() => {});
+              }}
             />
           ))}
+
+        {tab === 'recap' && (
+          <DailyRecapScreen
+            recap={recap}
+            streak={(activeProfile ?? soloUser)?.streak ?? 0}
+            displayName={(activeProfile ?? soloUser)?.display_name ?? 'Solo Racer'}
+          />
+        )}
+
+        {appMode === 'online' && tab === 'friends' && (
+          <FriendsScreen
+            api={api}
+            user={user!}
+            hub={friendsHub}
+            loading={friendsLoading}
+            onRefresh={() => {
+              refreshFriendsHub().catch(() => {});
+            }}
+            onOpenSettings={() => setTab('settings')}
+            onStartChallenge={handleStartFriendChallenge}
+          />
+        )}
 
         {appMode === 'online' &&
           tab === 'rooms' &&
@@ -1063,6 +1374,15 @@ function WakeRaceShell() {
               const remaining = await redeemSoloPunishment(punishmentId);
               setSoloPunishments(remaining);
             }}
+            onRedeemMissionCompleted={async (mission) => {
+              const nextRecap = await recordMissionCompletion({
+                missions: [{ id: newUuid(), config: mission }],
+                source: 'redemption',
+                currentStreak: (activeProfile ?? soloUser)?.streak ?? 0,
+              });
+              setRecap(nextRecap);
+              await syncStatsToServer(nextRecap);
+            }}
             onRefresh={refreshData}
           />
         )}
@@ -1072,6 +1392,13 @@ function WakeRaceShell() {
             serverUrl={serverUrl}
             username={activeProfile?.username ?? 'solo_racer'}
             isOfflineMode={appMode === 'solo'}
+            activeStartHour={friendsHub?.active_start_hour ?? user?.active_start_hour ?? 8}
+            activeEndHour={friendsHub?.active_end_hour ?? user?.active_end_hour ?? 22}
+            onSaveActiveHours={async (startHr, endHr) => {
+              const tzOffset = -new Date().getTimezoneOffset();
+              await api.updateActiveHours(startHr, endHr, tzOffset);
+              await refreshData();
+            }}
             onSaveServerUrl={(u) => {
               setServerUrl(u);
               AsyncStorage.setItem('wakerace_server_url', u).catch(() => {});
@@ -1080,6 +1407,7 @@ function WakeRaceShell() {
             onSignOut={() => {
               setToken(null);
               setUser(null);
+              setFriendsHub(null);
               setAllAlarms([]);
               const keepIds = [
                 ...soloAlarms.filter((a) => a.enabled).map((a) => a.id),
@@ -1101,12 +1429,17 @@ function WakeRaceShell() {
       {/* Animated Gliding Bottom Nav Pill Dock */}
       <View style={styles.navDockWrap}>
         <SlidingTabBar
+          key={`dock-${appMode}-${navItems.length}`}
           variant="dock"
           activeKey={tab}
           onSelect={(key) => {
             setTab(key);
             if (key !== 'rooms') setSelectedRoomId(null);
-            if (key !== 'home') setShowOnlineSoloView(false);
+            if (key !== 'home') {
+              setShowOnlineSoloView(false);
+              setShowOnlineRecap(false);
+            }
+            if (key === 'friends') refreshFriendsHub().catch(() => {});
           }}
           items={navItems}
         />
@@ -1138,6 +1471,26 @@ function WakeRaceShell() {
             refreshSoloState().catch(() => {});
           }}
         />
+      )}
+
+      {wakeCheckModal && (
+        <Modal visible transparent animationType="fade">
+          <View style={[styles.updateFullScreen, { backgroundColor: 'rgba(23, 25, 30, 0.45)' }]}>
+            <View style={[styles.updateCard, { borderColor: COLORS.amber }]}>
+              <Text style={[styles.updateRequiredText, { color: COLORS.amber }]}>
+                WAKE-UP CHECK · {wakeCheckModal.secondsLeft}s
+              </Text>
+              <Text style={styles.updateTitle}>{t.wakeCheck.title}</Text>
+              <Text style={styles.updateDesc}>{t.wakeCheck.subtitle}</Text>
+              <SpringButton
+                style={[UI.mintBtn, { width: '100%', marginTop: 6 }]}
+                onPress={() => setWakeCheckModal(null)}
+              >
+                <Text style={UI.mintBtnText}>{t.wakeCheck.confirmBtn}</Text>
+              </SpringButton>
+            </View>
+          </View>
+        </Modal>
       )}
 
     </View>
@@ -1197,7 +1550,7 @@ function AppContent() {
 
   return (
     <View style={styles.root}>
-      <StatusBar barStyle="light-content" />
+      <StatusBar barStyle="dark-content" />
       <View style={[styles.phoneFrame, safeFramePadding]}>
         <TopographicBackdrop />
         <WakeRaceShell />
@@ -1219,7 +1572,7 @@ export default function App() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#04050A',
+    backgroundColor: '#EAE5DC',
     alignItems: 'center',
   },
   phoneFrame: {
@@ -1240,7 +1593,7 @@ const styles = StyleSheet.create({
   },
   updateFullScreen: {
     flex: 1,
-    backgroundColor: '#070911',
+    backgroundColor: COLORS.bg,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
@@ -1248,33 +1601,33 @@ const styles = StyleSheet.create({
   updateCard: {
     width: '100%',
     maxWidth: 360,
-    backgroundColor: '#111629',
+    backgroundColor: '#FFFFFF',
     borderRadius: 26,
     borderWidth: 1.5,
-    borderColor: 'rgba(46, 229, 181, 0.45)',
+    borderColor: COLORS.borderElevated,
     padding: 26,
     alignItems: 'center',
     gap: 12,
-    shadowColor: '#000',
+    shadowColor: '#2B2116',
     shadowOffset: { width: 0, height: 14 },
-    shadowOpacity: 0.6,
+    shadowOpacity: 0.14,
     shadowRadius: 24,
-    elevation: 16,
+    elevation: 12,
   },
   updateIconWrap: {
     width: 62,
     height: 62,
     borderRadius: 19,
-    backgroundColor: '#132A2B',
-    borderWidth: 1.5,
-    borderColor: 'rgba(46, 229, 181, 0.48)',
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 2,
   },
   updateRequiredBadge: {
-    backgroundColor: '#2D1422',
-    borderColor: 'rgba(255, 59, 107, 0.48)',
+    backgroundColor: COLORS.crimsonSoft,
+    borderColor: 'rgba(217, 45, 75, 0.30)',
     borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 12,
@@ -1287,15 +1640,15 @@ const styles = StyleSheet.create({
     letterSpacing: 1.1,
   },
   updateVersionPill: {
-    backgroundColor: '#1E1A3B',
-    borderColor: 'rgba(124, 92, 255, 0.48)',
+    backgroundColor: COLORS.primarySoft,
+    borderColor: COLORS.borderStrong,
     borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 4,
   },
   updateVersionText: {
-    color: COLORS.violet,
+    color: COLORS.primary,
     fontSize: 12,
     fontWeight: '800',
   },
@@ -1303,8 +1656,8 @@ const styles = StyleSheet.create({
   updateDesc: { color: COLORS.textMuted, fontSize: 13, textAlign: 'center', lineHeight: 19 },
   updateActions: { width: '100%', gap: 10, marginTop: 8 },
   updateSecondaryBtn: {
-    backgroundColor: '#1B223D',
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.borderElevated,
     borderWidth: 1,
     borderRadius: 16,
     paddingVertical: 13,
@@ -1316,8 +1669,8 @@ const styles = StyleSheet.create({
   },
   updateSecondaryText: { color: COLORS.text, fontSize: 13, fontWeight: '800' },
   updateRecheckBtn: {
-    backgroundColor: '#14192E',
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: '#FFFFFF',
+    borderColor: COLORS.border,
     borderWidth: 1,
     borderRadius: 14,
     paddingVertical: 11,

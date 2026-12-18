@@ -48,15 +48,15 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 44,
     borderRadius: 13,
-    backgroundColor: 'rgba(255, 255, 255, 0.055)',
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
   btnActive: {
-    backgroundColor: COLORS.mint,
-    borderColor: COLORS.mint,
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
   },
   label: {
     color: COLORS.textMuted,
@@ -65,7 +65,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
   },
   labelActive: {
-    color: '#041A13',
+    color: '#FFFFFF',
     fontWeight: '900',
   },
 });

@@ -1,5 +1,32 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { AlarmSound } from './types';
+
+const KEY_COACH_AUDIO = 'wakerace_coach_audio_enabled';
+let coachAudioEnabled = true;
+
+export function isCoachAudioEnabled(): boolean {
+  return coachAudioEnabled;
+}
+
+export async function loadCoachAudioPref(): Promise<boolean> {
+  try {
+    const raw = await AsyncStorage.getItem(KEY_COACH_AUDIO);
+    if (raw === 'false') {
+      coachAudioEnabled = false;
+    } else if (raw === 'true') {
+      coachAudioEnabled = true;
+    }
+  } catch {}
+  return coachAudioEnabled;
+}
+
+export async function setCoachAudioEnabled(enabled: boolean): Promise<void> {
+  coachAudioEnabled = enabled;
+  try {
+    await AsyncStorage.setItem(KEY_COACH_AUDIO, enabled ? 'true' : 'false');
+  } catch {}
+}
 
 export interface AlarmSoundOption {
   id: AlarmSound;
@@ -163,9 +190,25 @@ export function stopAlarmLoop() {
   }
 }
 
-export function playRepChime() {
+export function playCoachCue(kind: 'rep' | 'milestone' | 'complete') {
+  if (!coachAudioEnabled) return;
   const ctx = getCtx();
   if (!ctx) return;
-  scheduleNote(ctx, 880, 0, 0.09, 'sine', 0.18);
-  scheduleNote(ctx, 1320, 0.07, 0.12, 'sine', 0.2);
+  if (kind === 'rep') {
+    scheduleNote(ctx, 880, 0, 0.08, 'sine', 0.16);
+    scheduleNote(ctx, 1320, 0.06, 0.1, 'sine', 0.18);
+  } else if (kind === 'milestone') {
+    scheduleNote(ctx, 784, 0, 0.09, 'triangle', 0.18);
+    scheduleNote(ctx, 1046.5, 0.08, 0.1, 'triangle', 0.2);
+    scheduleNote(ctx, 1318.5, 0.16, 0.15, 'sine', 0.22);
+  } else {
+    scheduleNote(ctx, 659.25, 0, 0.09, 'sine', 0.2);
+    scheduleNote(ctx, 880, 0.08, 0.09, 'sine', 0.2);
+    scheduleNote(ctx, 1174.66, 0.16, 0.12, 'sine', 0.22);
+    scheduleNote(ctx, 1567.98, 0.26, 0.22, 'sine', 0.24);
+  }
+}
+
+export function playRepChime() {
+  playCoachCue('rep');
 }

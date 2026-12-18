@@ -1,12 +1,13 @@
 pub mod auth;
 pub mod db;
+pub mod friends;
 pub mod races;
 pub mod rooms;
 pub mod state;
 pub mod vision;
 
 use axum::{
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
     Router,
 };
 use tower_http::cors::{Any, CorsLayer};
@@ -86,6 +87,32 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/punishments/{punishment_id}/sabotage",
             post(races::assign_sabotage),
+        )
+        .route("/api/profile/active-hours", put(friends::update_active_hours))
+        .route("/api/stats/sync", post(friends::sync_stats))
+        .route("/api/friends/hub", get(friends::get_friends_hub))
+        .route("/api/friends/request", post(friends::send_friend_request))
+        .route(
+            "/api/friends/requests/{request_id}/respond",
+            post(friends::respond_friend_request),
+        )
+        .route("/api/friends/{friend_user_id}", delete(friends::remove_friend))
+        .route("/api/friends/challenges", post(friends::create_friend_challenge))
+        .route(
+            "/api/friends/challenges/{challenge_id}/respond",
+            post(friends::respond_friend_challenge),
+        )
+        .route(
+            "/api/friends/challenges/{challenge_id}/complete",
+            post(friends::complete_friend_challenge),
+        )
+        .route(
+            "/api/friends/challenges/{challenge_id}/fail",
+            post(friends::fail_friend_challenge),
+        )
+        .route(
+            "/api/friends/feed/{activity_id}/react",
+            post(friends::react_feed_item),
         )
         .route("/ws", get(state::ws_handler))
         .layer(cors)

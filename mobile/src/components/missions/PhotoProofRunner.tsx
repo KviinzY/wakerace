@@ -480,10 +480,10 @@ export function PhotoProofRunner({
             onPress={() => void captureAndSubmit()}
           >
             {submitting ? (
-              <ActivityIndicator color="#04120B" />
+              <ActivityIndicator color="#FFFFFF" />
             ) : (
               <>
-                <Camera size={17} color="#04120B" />
+                <Camera size={17} color="#FFFFFF" />
                 <Text style={UI.primaryBtnText}>{t.race.captureLive}</Text>
               </>
             )}
@@ -495,7 +495,7 @@ export function PhotoProofRunner({
           <Text style={styles.waitText}>{t.race.waitingPeers}</Text>
           {isSimulation && (
             <TouchableOpacity style={UI.primaryBtn} onPress={simulatePeerApprove} disabled={submitting}>
-              <CheckCircle2 size={16} color="#04120B" />
+              <CheckCircle2 size={16} color="#FFFFFF" />
               <Text style={UI.primaryBtnText}>{t.race.botAutoApprove}</Text>
             </TouchableOpacity>
           )}
@@ -528,7 +528,7 @@ const styles = StyleSheet.create({
   },
   scanTrack: {
     height: 4,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: COLORS.surface,
     borderRadius: 99,
     overflow: 'hidden',
   },

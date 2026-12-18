@@ -9,8 +9,9 @@ use argon2::{
 };
 use chrono::Utc;
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
+use rand::Rng;
 use serde::{Deserialize, Serialize};
-use sqlx::Row;
+use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
 use wakerace_shared::UserProfile;
 
@@ -92,6 +93,28 @@ fn bad_request(msg: &str) -> (StatusCode, Json<serde_json::Value>) {
     )
 }
 
+pub fn generate_friend_code() -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let mut rng = rand::thread_rng();
+    (0..6)
+        .map(|_| ALPHABET[rng.gen_range(0..ALPHABET.len())] as char)
+        .collect()
+}
+
+pub async fn ensure_user_friend_code(pool: &SqlitePool, user_id: Uuid, current: &str) -> String {
+    let trimmed = current.trim();
+    if !trimmed.is_empty() {
+        return trimmed.to_string();
+    }
+    let code = generate_friend_code();
+    let _ = sqlx::query("UPDATE users SET friend_code = ? WHERE id = ? AND friend_code = ''")
+        .bind(&code)
+        .bind(user_id.to_string())
+        .execute(pool)
+        .await;
+    code
+}
+
 #[derive(Debug, Deserialize)]
 pub struct RegisterReq {
     pub username: String,
@@ -136,17 +159,19 @@ pub async fn register(
         .display_name
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| req.username.trim().to_string());
+    let friend_code = generate_friend_code();
     let now = Utc::now().to_rfc3339();
 
     let res = sqlx::query(
-        "INSERT INTO users (id, username, display_name, password_hash, elo, streak, wins, losses, vacation_passes, completed_challenges, is_guest, created_at)
-         VALUES (?, ?, ?, ?, 1000, 0, 0, 0, 0, 0, 0, ?)",
+        "INSERT INTO users (id, username, display_name, password_hash, elo, streak, wins, losses, vacation_passes, completed_challenges, is_guest, created_at, friend_code, active_start_hour, active_end_hour, tz_offset_minutes)
+         VALUES (?, ?, ?, ?, 1000, 0, 0, 0, 0, 0, 0, ?, ?, 8, 22, 0)",
     )
     .bind(id.to_string())
     .bind(&username)
     .bind(&display_name)
     .bind(&hash)
     .bind(&now)
+    .bind(&friend_code)
     .execute(&state.pool)
     .await;
 
@@ -173,6 +198,10 @@ pub async fn register(
             vacation_passes: 0,
             completed_challenges: 0,
             is_guest: false,
+            friend_code,
+            active_start_hour: 8,
+            active_end_hour: 22,
+            tz_offset_minutes: 0,
         },
     }))
 }
@@ -183,7 +212,7 @@ pub async fn login(
 ) -> Result<Json<AuthResponse>, (StatusCode, Json<serde_json::Value>)> {
     let username = req.username.trim().to_lowercase();
     let row = sqlx::query(
-        "SELECT id, username, display_name, password_hash, elo, streak, wins, losses, vacation_passes, completed_challenges, is_guest
+        "SELECT id, username, display_name, password_hash, elo, streak, wins, losses, vacation_passes, completed_challenges, is_guest, friend_code, active_start_hour, active_end_hour, tz_offset_minutes
          FROM users WHERE username = ?",
     )
     .bind(&username)
@@ -202,6 +231,8 @@ pub async fn login(
     let id = Uuid::parse_str(row.get::<String, _>("id").as_str()).unwrap_or_else(|_| Uuid::nil());
     let token = create_token(id, &username, &state.jwt_secret)
         .map_err(|s| (s, Json(serde_json::json!({ "error": "Token generation failed" }))))?;
+    let raw_fc: String = row.try_get("friend_code").unwrap_or_default();
+    let friend_code = ensure_user_friend_code(&state.pool, id, &raw_fc).await;
 
     Ok(Json(AuthResponse {
         token,
@@ -216,6 +247,10 @@ pub async fn login(
             vacation_passes: row.get("vacation_passes"),
             completed_challenges: row.get("completed_challenges"),
             is_guest: row.get::<i64, _>("is_guest") != 0,
+            friend_code,
+            active_start_hour: row.try_get::<i64, _>("active_start_hour").unwrap_or(8).clamp(0, 23) as u8,
+            active_end_hour: row.try_get::<i64, _>("active_end_hour").unwrap_or(22).clamp(0, 24) as u8,
+            tz_offset_minutes: row.try_get::<i64, _>("tz_offset_minutes").unwrap_or(0) as i32,
         },
     }))
 }
@@ -237,16 +272,18 @@ pub async fn guest(
         .collect::<String>()
         .to_lowercase();
     let username = format!("{}_{}", if slug.is_empty() { "racer" } else { &slug }, suffix);
+    let friend_code = generate_friend_code();
     let now = Utc::now().to_rfc3339();
 
     sqlx::query(
-        "INSERT INTO users (id, username, display_name, password_hash, elo, streak, wins, losses, vacation_passes, completed_challenges, is_guest, created_at)
-         VALUES (?, ?, ?, NULL, 1000, 0, 0, 0, 0, 0, 1, ?)",
+        "INSERT INTO users (id, username, display_name, password_hash, elo, streak, wins, losses, vacation_passes, completed_challenges, is_guest, created_at, friend_code, active_start_hour, active_end_hour, tz_offset_minutes)
+         VALUES (?, ?, ?, NULL, 1000, 0, 0, 0, 0, 0, 1, ?, ?, 8, 22, 0)",
     )
     .bind(id.to_string())
     .bind(&username)
     .bind(clean)
     .bind(&now)
+    .bind(&friend_code)
     .execute(&state.pool)
     .await
     .map_err(|_| bad_request("Failed to create guest user"))?;
@@ -267,6 +304,10 @@ pub async fn guest(
             vacation_passes: 0,
             completed_challenges: 0,
             is_guest: true,
+            friend_code,
+            active_start_hour: 8,
+            active_end_hour: 22,
+            tz_offset_minutes: 0,
         },
     }))
 }
@@ -276,7 +317,7 @@ pub async fn me(
     auth: AuthUser,
 ) -> Result<Json<UserProfile>, (StatusCode, Json<serde_json::Value>)> {
     let row = sqlx::query(
-        "SELECT id, username, display_name, elo, streak, wins, losses, vacation_passes, completed_challenges, is_guest
+        "SELECT id, username, display_name, elo, streak, wins, losses, vacation_passes, completed_challenges, is_guest, friend_code, active_start_hour, active_end_hour, tz_offset_minutes
          FROM users WHERE id = ?",
     )
     .bind(auth.user_id.to_string())
@@ -284,6 +325,9 @@ pub async fn me(
     .await
     .map_err(|_| bad_request("Database error"))?
     .ok_or_else(|| unauthorized("User not found"))?;
+
+    let raw_fc: String = row.try_get("friend_code").unwrap_or_default();
+    let friend_code = ensure_user_friend_code(&state.pool, auth.user_id, &raw_fc).await;
 
     Ok(Json(UserProfile {
         id: auth.user_id,
@@ -296,5 +340,9 @@ pub async fn me(
         vacation_passes: row.get("vacation_passes"),
         completed_challenges: row.get("completed_challenges"),
         is_guest: row.get::<i64, _>("is_guest") != 0,
+        friend_code,
+        active_start_hour: row.try_get::<i64, _>("active_start_hour").unwrap_or(8).clamp(0, 23) as u8,
+        active_end_hour: row.try_get::<i64, _>("active_end_hour").unwrap_or(22).clamp(0, 24) as u8,
+        tz_offset_minutes: row.try_get::<i64, _>("tz_offset_minutes").unwrap_or(0) as i32,
     }))
 }

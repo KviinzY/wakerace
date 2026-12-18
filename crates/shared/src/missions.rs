@@ -10,6 +10,10 @@ pub enum PoseExerciseKind {
     Situps,
     JumpingJacks,
     PlankSeconds,
+    HighKnees,
+    Lunges,
+    Burpees,
+    WallSitSeconds,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

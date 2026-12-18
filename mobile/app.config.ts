@@ -20,7 +20,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     [
       'expo-notifications',
       {
-        color: '#10B981',
+        color: '#F05A37',
       },
     ],
   ];
@@ -29,10 +29,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...config,
     name: 'WakeRace',
     slug: 'wakerace',
-    version: '1.7.0',
+    version: '2.0.0',
     orientation: 'portrait',
     icon: './assets/icon.png',
-    userInterfaceStyle: 'dark',
+    userInterfaceStyle: 'light',
     scheme: 'wakerace',
     ios: {
       bundleIdentifier: 'app.wakerace.mobile',
@@ -52,7 +52,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       adaptiveIcon: {
         foregroundImage: './assets/android-icon-foreground.png',
         backgroundImage: './assets/android-icon-background.png',
-        backgroundColor: '#05060D',
+        backgroundColor: '#F05A37',
       },
       permissions: [
         'CAMERA',

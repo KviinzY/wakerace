@@ -136,7 +136,7 @@ const styles = StyleSheet.create({
   val: { color: COLORS.cyan, fontSize: 20, fontWeight: '900' },
   track: {
     height: 10,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: COLORS.surface,
     borderRadius: 99,
     overflow: 'hidden',
   },

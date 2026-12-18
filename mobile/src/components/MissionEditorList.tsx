@@ -19,6 +19,10 @@ const CATEGORIZED_TEMPLATES: {
   { category: 'ai', make: () => ({ type: 'pose_exercise', exercise: 'squats', target: 15 }) },
   { category: 'ai', make: () => ({ type: 'pose_exercise', exercise: 'situps', target: 15 }) },
   { category: 'ai', make: () => ({ type: 'pose_exercise', exercise: 'jumping_jacks', target: 20 }) },
+  { category: 'ai', make: () => ({ type: 'pose_exercise', exercise: 'high_knees', target: 24 }) },
+  { category: 'ai', make: () => ({ type: 'pose_exercise', exercise: 'lunges', target: 14 }) },
+  { category: 'ai', make: () => ({ type: 'pose_exercise', exercise: 'burpees', target: 10 }) },
+  { category: 'ai', make: () => ({ type: 'pose_exercise', exercise: 'wall_sit_seconds', target: 30 }) },
 
   {
     category: 'photo',
@@ -71,11 +75,12 @@ const CATEGORIZED_TEMPLATES: {
 function getStepperMeta(cfg: MissionConfig): { valueLabel: string; adjust: (dir: -1 | 1) => MissionConfig } | null {
   switch (cfg.type) {
     case 'pose_exercise': {
-      const step = cfg.exercise === 'plank_seconds' ? 10 : 5;
-      const min = cfg.exercise === 'plank_seconds' ? 10 : 5;
+      const isTimed = cfg.exercise === 'plank_seconds' || cfg.exercise === 'wall_sit_seconds';
+      const step = isTimed ? 10 : 5;
+      const min = isTimed ? 10 : 5;
       const max = 200;
       return {
-        valueLabel: cfg.exercise === 'plank_seconds' ? `${cfg.target}s` : `${cfg.target}`,
+        valueLabel: isTimed ? `${cfg.target}s` : `${cfg.target}`,
         adjust: (dir) => ({
           ...cfg,
           target: Math.max(min, Math.min(max, cfg.target + dir * step)),
@@ -293,21 +298,21 @@ const styles = StyleSheet.create({
   },
   sectionTitle: { color: COLORS.text, fontSize: 15, fontWeight: '900' },
   addPill: {
-    borderColor: 'rgba(124, 92, 255, 0.5)',
+    borderColor: COLORS.borderStrong,
     backgroundColor: COLORS.primarySoft,
   },
   addPillActive: {
     borderColor: COLORS.primary,
     backgroundColor: COLORS.primary,
   },
-  addPillText: { color: COLORS.violet, fontSize: 12, fontWeight: '800' },
+  addPillText: { color: COLORS.primary, fontSize: 12, fontWeight: '800' },
   pickerBox: { padding: 12, gap: 10, borderRadius: 18 },
   catRow: { flexDirection: 'row', gap: 6 },
   catPill: {
     flex: 1,
     paddingVertical: 7,
     borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
     alignItems: 'center',
@@ -324,9 +329,9 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     paddingHorizontal: 10,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
+    borderColor: COLORS.border,
   },
   tplText: { color: COLORS.text, fontSize: 13, fontWeight: '700', flex: 1 },
   missionCard: {
@@ -336,7 +341,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderRadius: 15,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
@@ -346,32 +351,32 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: COLORS.primarySoft,
     borderWidth: 1,
-    borderColor: 'rgba(124,92,255,0.4)',
+    borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  indexText: { color: COLORS.violet, fontSize: 11, fontWeight: '900' },
+  indexText: { color: COLORS.primary, fontSize: 11, fontWeight: '900' },
   missionName: { color: COLORS.text, fontSize: 13, fontWeight: '700', flex: 1 },
   stepperGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(7, 9, 17, 0.72)',
+    backgroundColor: '#FFFFFF',
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderElevated,
     padding: 3,
   },
   stepBtn: {
     width: 24,
     height: 24,
     borderRadius: 7,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepValue: {
-    color: COLORS.mint,
+    color: COLORS.primary,
     fontSize: 12,
     fontWeight: '900',
     minWidth: 28,

@@ -29,6 +29,7 @@ pub struct BlockedAppSpec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum BlockDurationMode {
+    Minutes { minutes: u32 },
     Hours { hours: u32 },
     UntilEndOfDay,
     UntilRedemption,
@@ -73,6 +74,36 @@ pub enum PunishmentConfig {
         elo_loss: i32,
         break_streak: bool,
     },
+}
+
+impl PunishmentConfig {
+    pub fn duration_minutes_bound(&self) -> Option<u32> {
+        match self {
+            PunishmentConfig::PhoneLockdown {
+                duration_minutes, ..
+            } => Some(*duration_minutes),
+            PunishmentConfig::AppBlock { duration_mode, .. } => match duration_mode {
+                BlockDurationMode::Minutes { minutes } => Some(*minutes),
+                BlockDurationMode::Hours { hours } => Some(hours.saturating_mul(60)),
+                BlockDurationMode::UntilEndOfDay | BlockDurationMode::UntilRedemption => None,
+            },
+            _ => None,
+        }
+    }
+
+    pub fn is_allowed_for_mandatory_friend(&self) -> bool {
+        match self {
+            PunishmentConfig::PhoneLockdown {
+                duration_minutes, ..
+            } => (1..=30).contains(duration_minutes),
+            PunishmentConfig::AppBlock {
+                apps,
+                duration_mode: BlockDurationMode::Minutes { minutes },
+                ..
+            } => !apps.is_empty() && (1..=30).contains(minutes),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

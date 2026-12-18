@@ -78,7 +78,7 @@ const styles = StyleSheet.create({
   sub: { color: COLORS.textMuted, fontSize: 13, marginBottom: 12 },
   track: {
     height: 10,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: COLORS.surface,
     borderRadius: 99,
     overflow: 'hidden',
   },

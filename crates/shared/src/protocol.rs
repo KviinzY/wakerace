@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::friends::{ActivityFeedItem, FriendChallenge, FriendRequestItem};
 use crate::models::{PhotoProofSubmission, RoomChatMessage};
 use crate::punishments::ActivePunishment;
 use crate::race::RaceSummary;
@@ -54,5 +55,15 @@ pub enum ServerEvent {
     },
     RoomUpdated {
         room_id: Uuid,
+    },
+    FriendRequestReceived {
+        to_user_id: Uuid,
+        request: FriendRequestItem,
+    },
+    FriendChallengeUpdated {
+        challenge: FriendChallenge,
+    },
+    ActivityFeedUpdated {
+        item: ActivityFeedItem,
     },
 }

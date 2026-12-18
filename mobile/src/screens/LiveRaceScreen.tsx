@@ -42,8 +42,9 @@ interface Props {
   alarm: SharedAlarm;
   race: RaceSummary;
   offlineSolo?: boolean;
-  onLocalComplete?: () => Promise<void>;
+  onLocalComplete?: (elapsedMs: number) => Promise<void>;
   onLocalForfeit?: () => Promise<void>;
+  onOnlineComplete?: (elapsedMs: number) => Promise<void>;
   pendingPeerProof: PhotoProofSubmission | null;
   onClearPeerProof: () => void;
   onFinishExit: () => void;
@@ -65,6 +66,7 @@ export function LiveRaceScreen({
   offlineSolo = false,
   onLocalComplete,
   onLocalForfeit,
+  onOnlineComplete,
   pendingPeerProof,
   onClearPeerProof,
   onFinishExit,
@@ -153,10 +155,15 @@ export function LiveRaceScreen({
       }
     } else {
       setFinished(true);
+      const elapsedMs = Math.max(
+        500,
+        Date.now() - new Date(race.started_at).getTime()
+      );
       if (offlineSolo) {
-        await onLocalComplete?.();
+        await onLocalComplete?.(elapsedMs);
       } else {
         await api.completeRace(race.id).catch(() => {});
+        await onOnlineComplete?.(elapsedMs);
       }
     }
   };
@@ -222,7 +229,7 @@ export function LiveRaceScreen({
                       ? { backgroundColor: COLORS.mint }
                       : p.status === 'dnf'
                         ? { backgroundColor: COLORS.crimson }
-                        : { backgroundColor: 'rgba(255,255,255,0.22)' },
+                        : { backgroundColor: COLORS.borderElevated },
                   ]}
                 />
               ))}
@@ -455,13 +462,13 @@ export function LiveRaceScreen({
                               ? { backgroundColor: COLORS.mint }
                               : isDnf || inDanger
                                 ? { backgroundColor: COLORS.crimsonSoft }
-                                : { backgroundColor: 'rgba(255,255,255,0.1)' },
+                                : { backgroundColor: COLORS.surface },
                           ]}
                         >
                           <Text
                             style={{
                               color: isDone
-                                ? '#041A13'
+                                ? '#FFFFFF'
                                 : isDnf || inDanger
                                   ? COLORS.crimson
                                   : COLORS.textMuted,
@@ -568,7 +575,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
   },
-  toastText: { color: '#041A13', fontWeight: '900', fontSize: 13, textAlign: 'center' },
+  toastText: { color: '#FFFFFF', fontWeight: '900', fontSize: 13, textAlign: 'center' },
   miniStrip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -585,7 +592,7 @@ const styles = StyleSheet.create({
   miniDot: { width: 9, height: 9, borderRadius: 99 },
   miniTrack: {
     height: 5,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: COLORS.surface,
     borderRadius: 99,
     overflow: 'hidden',
   },
@@ -605,7 +612,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.68)',
+    backgroundColor: 'rgba(23, 25, 30, 0.35)',
     alignItems: 'flex-end',
     zIndex: 50,
   },
@@ -613,7 +620,7 @@ const styles = StyleSheet.create({
     width: '84%',
     maxWidth: 330,
     height: '100%',
-    backgroundColor: '#0D1120',
+    backgroundColor: '#FAF7F2',
     borderLeftWidth: 1,
     borderLeftColor: COLORS.border,
     padding: 16,
@@ -631,7 +638,7 @@ const styles = StyleSheet.create({
   drawerTitle: { color: COLORS.text, fontSize: 17, fontWeight: '900' },
   drawerList: { gap: 8, paddingBottom: 30 },
   drawerRow: {
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: 14,
@@ -660,5 +667,5 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 8,
   },
-  completedTagText: { color: '#041A13', fontSize: 10, fontWeight: '900' },
+  completedTagText: { color: '#FFFFFF', fontSize: 10, fontWeight: '900' },
 });

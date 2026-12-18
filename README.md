@@ -6,12 +6,12 @@
 
 [![CI](https://github.com/KviinzY/wakerace/actions/workflows/ci.yml/badge.svg)](https://github.com/KviinzY/wakerace/actions/workflows/ci.yml)
 [![Release](https://github.com/KviinzY/wakerace/actions/workflows/release.yml/badge.svg)](https://github.com/KviinzY/wakerace/releases/latest)
-![Platforms](https://img.shields.io/badge/platforms-Android%20%7C%20iPhone%20%7C%20Web%20%7C%20Rust-7C5CFF)
-[![License: MIT](https://img.shields.io/badge/license-MIT-2EE5B5.svg)](LICENSE)
+![Platforms](https://img.shields.io/badge/platforms-Android%20%7C%20iPhone%20%7C%20Web%20%7C%20Rust-F05A37)
+[![License: MIT](https://img.shields.io/badge/license-MIT-169C6B.svg)](LICENSE)
 
-**WakeRace** is a competitive multiplayer morning alarm app for **Android**, **iPhone (100% Free Web App + Apple Shortcuts)**, and **Web**. Friends create or join shared alarm rooms (**2 to 20 players**), silence the ringing alarm normally with one tap, and immediately race head-to-head through fully customizable morning missions — AI camera push-ups & plank, live object-detected photo proofs (made bed, glass of water, toothbrush, bathroom sink), sound & sensor challenges, and brain sprints.
+**WakeRace v2.0** is a competitive multiplayer & offline solo morning alarm app for **Android**, **iPhone (Free Web App + Apple Shortcuts)**, and **Web**. Create or join shared alarm rooms (**2 to 20 players**), challenge friends with **Daily Dares, 1v1 Live Duels & UNO Reverse**, track **Daily Recaps, Streaks, Quests & Ranks**, and race head-to-head through **10 AI camera exercises** (`Push-ups`, `Chair Dips`, `Squats`, `Sit-ups`, `Jumping Jacks`, `Plank`, `High Knees`, `Lunges`, `Burpees`, `Wall Sit`), live object-detected photo proofs, sound & sensor challenges, and brain sprints.
 
-If you finish last — or DNF before the deadline — **WakeRace enforces real consequences**: blocking Instagram, TikTok, YouTube, and games for X hours, until midnight, or until you complete a **Redemption Task** (e.g., 50 extra push-ups), plus Wall of Shame badges, mandatory sleepy selfies, and **Tomorrow's Sabotage**.
+If you finish last — or DNF before the deadline — **WakeRace enforces real consequences**: blocking distracting apps by category or locking your entire phone with an **Anti-Cheat Tamper Shield** (blocking Android Settings & Uninstall during active penalties), plus **Redemption Tasks** (e.g., 25 push-ups or 15 burpees), Wall of Shame badges, mandatory sleepy selfies, and **Tomorrow's Sabotage**.
 
 *(Srpski: Takmičarska multiplayer alarm aplikacija za Android i iPhone. Svi u sobi imaju zajednički alarm — čim ugasiš zvono ulaziš u trku uživo sa kamerom, AI proverom sklekova i nameštenog kreveta, i kaznama za najsporije. Podrazumevani jezik je engleski sa brzim prebacivanjem na srpski u Podešavanjima.)*
 
@@ -81,7 +81,8 @@ No paid developer account, PC sideloading, or 7-day re-signing needed:
 - **Social Consequences**: 24h `"Snoozer of the Day"` Wall of Shame badge, Mandatory Sleepy Selfie, **Tomorrow's Sabotage** (winner picks extra task for tomorrow), Custom Room Dare Debt, and Weekly Stake Pot.
 - **Earned Jokers**: Everyone starts with **0 Jokers** and earns **+1 Joker** for every **10 completed alarm challenges** (plus Weekend Free Day room voting).
 - **Apple & Samsung Alarm Sounds**: Includes synthesized **Apple** (`Radar`, `Radial`, `Reflection`), **Samsung** (`Homecoming`, `Bixby Alarm`, `Morning Flower`), and Classic tones.
-- **Midnight Dawn UI & Dual Language**: Dark glassmorphism design with animated topographic contours and spring/slide transitions, **100% English by default** with instant **Serbian (`Srpski`)** toggle in Settings.
+- **Fresh Morning Light UI & Dual Language**: Clean sunlit linen & Sunrise Coral design with smooth spring/slide transitions, **100% English by default** with instant **Serbian (`Srpski`)** toggle in Settings.
+- **Friends Hub, 1v1 Live Duels & Global Daily Recap**: Add friends by 6-char code, send 1/day Mandatory dares (with No-Troll Active Hours & ≤30m cap), Custom Offers (Accept/Counter/Decline), 1v1 Live Duels, UNO Reverse payback, Hype/Roast activity feed, Day Grades (`S/A/B/C/F`), Daily Quests, XP/Rank Tiers (`Bronze–Diamond`), and 8 unlockable achievement badges.
 
 ---
 
@@ -119,7 +120,6 @@ npm run build:web
 ## Contributors
 
 - **[@KviinzY](https://github.com/KviinzY)** — Creator & Product Owner
-- **[@gemini-code-assist](https://github.com/gemini-code-assist)** — AI Engineering Co-Author (Google Antigravity)
 
 ---
 

@@ -2,18 +2,24 @@ import React, { useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   AlarmClock,
+  Award,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Flame,
   Minus,
   Plus,
   ShieldAlert,
   Sparkles,
+  Swords,
   Trophy,
   Users,
   Zap,
 } from 'lucide-react-native';
 import { COLORS, UI } from '../theme';
 import { useI18n } from '../i18n';
+import { NextAlarmOccurrence } from '../lib/alarmTime';
+import { DayGrade } from '../lib/recapStore';
 import { ActivePunishment, RoomSummary, UserProfile } from '../lib/types';
 import { AnimatedNumberPop, FadeSlideView, SpringButton } from '../components/Motion';
 
@@ -22,6 +28,13 @@ interface Props {
   rooms: RoomSummary[];
   activePunishments: ActivePunishment[];
   soloAlarmCount?: number;
+  todayGrade?: DayGrade;
+  todayReps?: number;
+  unlockedBadgesCount?: number;
+  questsDoneCount?: number;
+  rankLabel?: string;
+  nextAlarm?: NextAlarmOccurrence | null;
+  pendingFriendsCount?: number;
   simulating: boolean;
   onCreateParty: () => Promise<void>;
   onJoinParty: (code: string) => Promise<void>;
@@ -30,6 +43,8 @@ interface Props {
   onOpenRoom: (roomId: string) => void;
   onOpenPunishments: () => void;
   onOpenSoloAlarms?: () => void;
+  onOpenRecap?: () => void;
+  onOpenFriends?: () => void;
 }
 
 export function HomeScreen({
@@ -37,6 +52,13 @@ export function HomeScreen({
   rooms,
   activePunishments,
   soloAlarmCount = 0,
+  todayGrade = 'C',
+  todayReps = 0,
+  unlockedBadgesCount = 0,
+  questsDoneCount = 0,
+  rankLabel = 'Bronze Lv.1',
+  nextAlarm = null,
+  pendingFriendsCount = 0,
   simulating,
   onCreateParty,
   onJoinParty,
@@ -45,12 +67,15 @@ export function HomeScreen({
   onOpenRoom,
   onOpenPunishments,
   onOpenSoloAlarms,
+  onOpenRecap,
+  onOpenFriends,
 }: Props) {
   const { t } = useI18n();
   const [lobbyPlayers, setLobbyPlayers] = useState(4);
   const [partyCode, setPartyCode] = useState('');
   const [partyBusy, setPartyBusy] = useState(false);
   const [partyErr, setPartyErr] = useState<string | null>(null);
+  const [showPractice, setShowPractice] = useState(false);
 
   const isTwoLosers = lobbyPlayers >= 5;
   const completedMod = (user.completed_challenges ?? 0) % 10;
@@ -81,7 +106,7 @@ export function HomeScreen({
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
       {/* Clean Aligned Header */}
       <FadeSlideView style={styles.header}>
         <View style={{ flex: 1 }}>
@@ -92,6 +117,18 @@ export function HomeScreen({
           <Zap size={14} color={COLORS.mint} />
           <Text style={styles.eloText}>{user.elo} ELO</Text>
         </View>
+      </FadeSlideView>
+
+      {/* Next Alarm Countdown Pill */}
+      <FadeSlideView delay={25} style={styles.nextAlarmPill}>
+        <AlarmClock size={14} color={nextAlarm ? COLORS.mint : COLORS.textDim} />
+        <Text style={styles.nextAlarmText} numberOfLines={1}>
+          {nextAlarm
+            ? `${t.home.nextAlarmTitle}: ${String(nextAlarm.alarm.hour).padStart(2, '0')}:${String(
+                nextAlarm.alarm.minute
+              ).padStart(2, '0')} (${t.home.nextAlarmIn} ${nextAlarm.hoursLeft}h ${nextAlarm.minsLeft}m)`
+            : `${t.home.nextAlarmTitle}: ${t.home.nextAlarmNone}`}
+        </Text>
       </FadeSlideView>
 
       {activePunishments.length > 0 && (
@@ -109,6 +146,40 @@ export function HomeScreen({
             <View style={styles.redeemPill}>
               <Text style={styles.redeemPillText}>{t.home.redeemNow}</Text>
             </View>
+          </SpringButton>
+        </FadeSlideView>
+      )}
+
+      {pendingFriendsCount > 0 && onOpenFriends && (
+        <FadeSlideView delay={50}>
+          <SpringButton
+            style={[
+              UI.cardElevated,
+              {
+                borderColor: 'rgba(255, 181, 71, 0.5)',
+                backgroundColor: 'rgba(255, 181, 71, 0.08)',
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+              },
+            ]}
+            onPress={onOpenFriends}
+          >
+            <View
+              style={[
+                styles.iconCircle,
+                { backgroundColor: COLORS.amberSoft, borderColor: 'rgba(255,181,71,0.45)' },
+              ]}
+            >
+              <Swords size={18} color={COLORS.amber} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardTitle}>
+                {t.friends.pendingBannerTitle} ({pendingFriendsCount})
+              </Text>
+              <Text style={styles.cardSub}>{t.friends.pendingBannerSub}</Text>
+            </View>
+            <ChevronRight size={18} color={COLORS.amber} />
           </SpringButton>
         </FadeSlideView>
       )}
@@ -179,98 +250,52 @@ export function HomeScreen({
         {partyErr && <Text style={styles.partyErr}>{partyErr}</Text>}
       </FadeSlideView>
 
-      {onOpenSoloAlarms && (
-        <FadeSlideView delay={100}>
-          <SpringButton style={UI.cardElevated} onPress={onOpenSoloAlarms}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View
-                style={[
-                  styles.iconCircle,
-                  { backgroundColor: COLORS.mintSoft, borderColor: 'rgba(46,229,181,0.35)' },
-                ]}
-              >
-                <AlarmClock size={18} color={COLORS.mint} />
+      {/* Balanced 2-Column Quick Bento: Recap + Solo Hub */}
+      {(onOpenRecap || onOpenSoloAlarms) && (
+        <FadeSlideView delay={95} style={styles.bentoRow}>
+          {onOpenRecap && (
+            <SpringButton style={[UI.card, styles.bentoTile]} onPress={onOpenRecap}>
+              <View style={styles.bentoTop}>
+                <View style={styles.gradeChipBox}>
+                  <Text style={styles.gradeChipLetter}>{todayGrade}</Text>
+                </View>
+                <Award size={15} color={COLORS.mint} />
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>
-                  {t.solo.openSoloCardTitle} ({soloAlarmCount})
-                </Text>
-                <Text style={styles.cardSub}>{t.solo.openSoloCardSub}</Text>
+              <Text style={styles.bentoTitle} numberOfLines={1}>
+                {t.nav.recap}
+              </Text>
+              <Text style={styles.bentoSub} numberOfLines={2}>
+                {todayReps} {t.friends.repsUnit} · {questsDoneCount}/3 · {rankLabel}
+              </Text>
+            </SpringButton>
+          )}
+
+          {onOpenSoloAlarms && (
+            <SpringButton style={[UI.card, styles.bentoTile]} onPress={onOpenSoloAlarms}>
+              <View style={styles.bentoTop}>
+                <View
+                  style={[
+                    styles.iconCircleSmall,
+                    { backgroundColor: COLORS.primarySoft, borderColor: COLORS.borderStrong },
+                  ]}
+                >
+                  <AlarmClock size={16} color={COLORS.violet} />
+                </View>
+                <ChevronRight size={15} color={COLORS.textMuted} />
               </View>
-              <ChevronRight size={18} color={COLORS.mint} />
-            </View>
-          </SpringButton>
+              <Text style={styles.bentoTitle} numberOfLines={1}>
+                Solo Hub ({soloAlarmCount})
+              </Text>
+              <Text style={styles.bentoSub} numberOfLines={2}>
+                {t.solo.tabAlarms} · {t.solo.tabQuick} · {t.solo.tabDaily}
+              </Text>
+            </SpringButton>
+          )}
         </FadeSlideView>
       )}
 
-      {/* Clean Custom Lobby Card: Only - / + Stepper & Clear Loser Rule Pill */}
-      <FadeSlideView delay={110} style={UI.cardElevated}>
-        <View style={styles.cardHeaderRow}>
-          <View style={styles.iconCircle}>
-            <AlarmClock size={18} color={COLORS.primary} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.cardTitle}>{t.home.quickSimTitle}</Text>
-            <Text style={styles.cardSub}>{t.home.quickSimDesc}</Text>
-          </View>
-        </View>
-
-        <View style={styles.stepperRow}>
-          <Text style={styles.stepperLabel}>{t.home.lobbySizeLabel}</Text>
-          <View style={styles.stepperControls}>
-            <SpringButton
-              style={styles.stepBtn}
-              accessibilityLabel="Decrease lobby size"
-              onPress={() => setLobbyPlayers((p) => Math.max(2, p - 1))}
-            >
-              <Minus size={16} color={COLORS.text} />
-            </SpringButton>
-            <AnimatedNumberPop value={lobbyPlayers} style={styles.stepVal} />
-            <SpringButton
-              style={styles.stepBtn}
-              accessibilityLabel="Increase lobby size"
-              onPress={() => setLobbyPlayers((p) => Math.min(20, p + 1))}
-            >
-              <Plus size={16} color={COLORS.text} />
-            </SpringButton>
-          </View>
-        </View>
-
-        <View
-          style={[
-            styles.ruleBadge,
-            isTwoLosers
-              ? { backgroundColor: COLORS.amberSoft, borderColor: 'rgba(255, 181, 71, 0.42)' }
-              : { backgroundColor: COLORS.mintSoft, borderColor: 'rgba(46, 229, 181, 0.38)' },
-          ]}
-        >
-          <Users size={14} color={isTwoLosers ? COLORS.amber : COLORS.mint} />
-          <Text
-            style={{
-              color: isTwoLosers ? COLORS.amber : COLORS.mint,
-              fontSize: 13,
-              fontWeight: '800',
-            }}
-          >
-            {isTwoLosers ? t.home.ruleBottomTwo : t.home.ruleBottomOne}
-          </Text>
-        </View>
-
-        <SpringButton
-          style={[UI.primaryBtn, { marginTop: 14 }]}
-          disabled={simulating}
-          onPress={() => onSimulateRace(Math.max(1, lobbyPlayers - 1))}
-        >
-          <Zap size={16} color="#FFFFFF" />
-          <Text style={UI.primaryBtnText}>
-            {simulating
-              ? t.home.creatingDemo
-              : `${t.home.launchLobbyRace} (${lobbyPlayers} ${t.rooms.members})`}
-          </Text>
-        </SpringButton>
-      </FadeSlideView>
-
-      <FadeSlideView delay={160} style={{ gap: 10 }}>
+      {/* Your Rooms promoted cleanly above Practice Simulator */}
+      <FadeSlideView delay={115} style={{ gap: 10 }}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>{t.home.yourRooms}</Text>
           <SpringButton onPress={onOpenRooms}>
@@ -309,6 +334,85 @@ export function HomeScreen({
               </View>
             </SpringButton>
           ))
+        )}
+      </FadeSlideView>
+
+      {/* Collapsible Custom Lobby Practice Drawer (keeps Home calm & breathable) */}
+      <FadeSlideView delay={140} style={UI.card}>
+        <SpringButton
+          style={styles.cardHeaderRow}
+          onPress={() => setShowPractice((v) => !v)}
+        >
+          <View style={styles.iconCircle}>
+            <AlarmClock size={18} color={COLORS.violet} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.cardTitle}>{t.home.quickSimTitle}</Text>
+            <Text style={styles.cardSub}>{t.home.quickSimDesc}</Text>
+          </View>
+          {showPractice ? (
+            <ChevronUp size={18} color={COLORS.mint} />
+          ) : (
+            <ChevronDown size={18} color={COLORS.textMuted} />
+          )}
+        </SpringButton>
+
+        {showPractice && (
+          <View>
+            <View style={styles.stepperRow}>
+              <Text style={styles.stepperLabel}>{t.home.lobbySizeLabel}</Text>
+              <View style={styles.stepperControls}>
+                <SpringButton
+                  style={styles.stepBtn}
+                  accessibilityLabel="Decrease lobby size"
+                  onPress={() => setLobbyPlayers((p) => Math.max(2, p - 1))}
+                >
+                  <Minus size={16} color={COLORS.text} />
+                </SpringButton>
+                <AnimatedNumberPop value={lobbyPlayers} style={styles.stepVal} />
+                <SpringButton
+                  style={styles.stepBtn}
+                  accessibilityLabel="Increase lobby size"
+                  onPress={() => setLobbyPlayers((p) => Math.min(20, p + 1))}
+                >
+                  <Plus size={16} color={COLORS.text} />
+                </SpringButton>
+              </View>
+            </View>
+
+            <View
+              style={[
+                styles.ruleBadge,
+                isTwoLosers
+                  ? { backgroundColor: COLORS.amberSoft, borderColor: 'rgba(255, 181, 71, 0.42)' }
+                  : { backgroundColor: COLORS.mintSoft, borderColor: 'rgba(46, 229, 181, 0.38)' },
+              ]}
+            >
+              <Users size={14} color={isTwoLosers ? COLORS.amber : COLORS.mint} />
+              <Text
+                style={{
+                  color: isTwoLosers ? COLORS.amber : COLORS.mint,
+                  fontSize: 13,
+                  fontWeight: '800',
+                }}
+              >
+                {isTwoLosers ? t.home.ruleBottomTwo : t.home.ruleBottomOne}
+              </Text>
+            </View>
+
+            <SpringButton
+              style={[UI.primaryBtn, { marginTop: 14 }]}
+              disabled={simulating}
+              onPress={() => onSimulateRace(Math.max(1, lobbyPlayers - 1))}
+            >
+              <Zap size={16} color="#FFFFFF" />
+              <Text style={UI.primaryBtnText}>
+                {simulating
+                  ? t.home.creatingDemo
+                  : `${t.home.launchLobbyRace} (${lobbyPlayers} ${t.rooms.members})`}
+              </Text>
+            </SpringButton>
+          </View>
         )}
       </FadeSlideView>
     </ScrollView>
@@ -381,7 +485,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderRadius: 16,
-    backgroundColor: 'rgba(7, 9, 17, 0.55)',
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
@@ -391,9 +495,9 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderElevated,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -420,4 +524,40 @@ const styles = StyleSheet.create({
   sectionTitle: { color: COLORS.text, fontSize: 17, fontWeight: '800' },
   joinRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
   partyErr: { color: COLORS.crimson, fontSize: 12, marginTop: 8, fontWeight: '700' },
+  gradeChipBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    backgroundColor: COLORS.mintSoft,
+    borderWidth: 1.5,
+    borderColor: COLORS.mint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gradeChipLetter: { color: COLORS.mint, fontSize: 16, fontWeight: '900' },
+  bentoRow: { flexDirection: 'row', gap: 10 },
+  bentoTile: { flex: 1, gap: 6, padding: 14 },
+  bentoTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  bentoTitle: { color: COLORS.text, fontSize: 15, fontWeight: '800', marginTop: 2 },
+  bentoSub: { color: COLORS.textMuted, fontSize: 11, lineHeight: 15 },
+  iconCircleSmall: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  nextAlarmPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.glass,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+  },
+  nextAlarmText: { color: COLORS.textMuted, fontSize: 12, fontWeight: '800', flex: 1 },
 });

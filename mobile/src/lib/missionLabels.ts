@@ -4,20 +4,20 @@ import { MissionConfig, PunishmentConfig } from './types';
 export function formatMissionLabel(m: MissionConfig, t: TranslationDict): string {
   switch (m.type) {
     case 'pose_exercise': {
-      const name =
-        m.exercise === 'pushups'
-          ? t.missions.pose_pushups
-          : m.exercise === 'chair_dips'
-            ? t.missions.pose_chair_dips
-            : m.exercise === 'squats'
-              ? t.missions.pose_squats
-              : m.exercise === 'situps'
-                ? t.missions.pose_situps
-                : m.exercise === 'jumping_jacks'
-                  ? t.missions.pose_jumping_jacks
-                  : t.missions.pose_plank_seconds;
-      const unit = m.exercise === 'plank_seconds' ? 's' : 'x';
-      return `${name} (${m.target}${unit})`;
+      const nameMap: Record<typeof m.exercise, string> = {
+        pushups: t.missions.pose_pushups,
+        chair_dips: t.missions.pose_chair_dips,
+        squats: t.missions.pose_squats,
+        situps: t.missions.pose_situps,
+        jumping_jacks: t.missions.pose_jumping_jacks,
+        plank_seconds: t.missions.pose_plank_seconds,
+        high_knees: t.missions.pose_high_knees,
+        lunges: t.missions.pose_lunges,
+        burpees: t.missions.pose_burpees,
+        wall_sit_seconds: t.missions.pose_wall_sit_seconds,
+      };
+      const isTimed = m.exercise === 'plank_seconds' || m.exercise === 'wall_sit_seconds';
+      return `${nameMap[m.exercise]} (${m.target}${isTimed ? 's' : 'x'})`;
     }
     case 'photo_proof':
       if (m.preset === 'made_bed') return t.missions.photo_made_bed;
@@ -60,11 +60,13 @@ export function formatPunishmentSummary(p: PunishmentConfig, t: TranslationDict)
     case 'app_block': {
       const names = p.apps.map((a) => a.display_name).join(', ') || 'Apps';
       const dur =
-        p.duration_mode.mode === 'hours'
-          ? `${p.duration_mode.hours}h`
-          : p.duration_mode.mode === 'until_end_of_day'
-            ? t.builder.durMidnight
-            : t.builder.durRedemption;
+        p.duration_mode.mode === 'minutes'
+          ? `${p.duration_mode.minutes}m`
+          : p.duration_mode.mode === 'hours'
+            ? `${p.duration_mode.hours}h`
+            : p.duration_mode.mode === 'until_end_of_day'
+              ? t.builder.durMidnight
+              : t.builder.durRedemption;
       return `🔒 ${names} (${dur})`;
     }
     case 'wake_up_tax':

@@ -12,9 +12,10 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check, ChevronDown, ChevronUp, Music, Volume2, X } from 'lucide-react-native';
+import { Check, ChevronDown, ChevronUp, Moon, Music, Volume2, X } from 'lucide-react-native';
 import { COLORS, UI } from '../theme';
 import { useI18n } from '../i18n';
+import { computeOptimalBedtimes } from '../lib/alarmTime';
 import { ApiClient } from '../lib/api';
 import { ALARM_SOUND_OPTIONS, playToneBurst } from '../lib/alarmAudio';
 import {
@@ -54,7 +55,11 @@ type RedemptionPresetKey =
   | 'pushups'
   | 'chair_dips'
   | 'squats'
+  | 'burpees'
+  | 'high_knees'
+  | 'lunges'
   | 'plank_seconds'
+  | 'wall_sit_seconds'
   | 'jumping_jacks'
   | 'step_walk'
   | 'math_sprint';
@@ -66,9 +71,13 @@ const REDEMPTION_OPTIONS: {
   sr: string;
 }[] = [
   { key: 'pushups', defaultTarget: '25', en: 'Push-ups', sr: 'Sklekovi' },
+  { key: 'burpees', defaultTarget: '15', en: 'Burpees', sr: 'Burpees' },
   { key: 'chair_dips', defaultTarget: '25', en: 'Chair Dips', sr: 'Propadanja' },
   { key: 'squats', defaultTarget: '40', en: 'Squats', sr: 'Čučnjevi' },
+  { key: 'lunges', defaultTarget: '24', en: 'Lunges', sr: 'Iskoraci' },
+  { key: 'high_knees', defaultTarget: '40', en: 'High Knees', sr: 'Visoka Kolena' },
   { key: 'plank_seconds', defaultTarget: '60', en: 'Plank (s)', sr: 'Plank (s)' },
+  { key: 'wall_sit_seconds', defaultTarget: '60', en: 'Wall Sit (s)', sr: 'Zid (s)' },
   { key: 'jumping_jacks', defaultTarget: '50', en: 'Jumping Jacks', sr: 'Jumping Jacks' },
   { key: 'step_walk', defaultTarget: '200', en: 'Steps Walk', sr: 'Koraci' },
   { key: 'math_sprint', defaultTarget: '10', en: 'Hard Math', sr: 'Teška Matematika' },
@@ -98,6 +107,7 @@ export function AlarmBuilderModal({
 
   const [lockMins, setLockMins] = useState('30');
   const [timeoutMins, setTimeoutMins] = useState('15');
+  const [wakeUpCheck, setWakeUpCheck] = useState(true);
 
   const [missions, setMissions] = useState<MissionStep[]>([
     { id: newUuid(), config: { type: 'pose_exercise', exercise: 'pushups', target: 10 } },
@@ -171,6 +181,16 @@ export function AlarmBuilderModal({
     );
   };
 
+  const toggleCategory = (cat: string) => {
+    const pkgs = PRESET_BLOCKED_APPS.filter((a) => a.category === cat).map((a) => a.packageId);
+    const allSelected = pkgs.length > 0 && pkgs.every((p) => selectedApps.includes(p));
+    setSelectedApps((prev) =>
+      allSelected
+        ? prev.filter((p) => !pkgs.includes(p))
+        : Array.from(new Set([...prev, ...pkgs]))
+    );
+  };
+
   const buildRedemptionMission = (): MissionConfig => {
     const num = Math.max(5, parseInt(redemptionTarget, 10) || 25);
     switch (redemptionType) {
@@ -178,8 +198,16 @@ export function AlarmBuilderModal({
         return { type: 'pose_exercise', exercise: 'chair_dips', target: num };
       case 'squats':
         return { type: 'pose_exercise', exercise: 'squats', target: num };
+      case 'burpees':
+        return { type: 'pose_exercise', exercise: 'burpees', target: num };
+      case 'high_knees':
+        return { type: 'pose_exercise', exercise: 'high_knees', target: num };
+      case 'lunges':
+        return { type: 'pose_exercise', exercise: 'lunges', target: num };
       case 'plank_seconds':
         return { type: 'pose_exercise', exercise: 'plank_seconds', target: num };
+      case 'wall_sit_seconds':
+        return { type: 'pose_exercise', exercise: 'wall_sit_seconds', target: num };
       case 'jumping_jacks':
         return { type: 'pose_exercise', exercise: 'jumping_jacks', target: num };
       case 'step_walk':
@@ -288,7 +316,7 @@ export function AlarmBuilderModal({
           fade_in_secs: 15,
           lock_window_minutes: Math.max(0, parseInt(lockMins, 10) || 0),
           race_timeout_minutes: Math.max(1, parseInt(timeoutMins, 10) || 15),
-          wake_up_check_minutes: null,
+          wake_up_check_minutes: wakeUpCheck ? 5 : null,
           missions,
           loser_rule: { type: 'dnf_only' },
           punishments,
@@ -322,7 +350,7 @@ export function AlarmBuilderModal({
         fade_in_secs: 15,
         lock_window_minutes: Math.max(0, parseInt(lockMins, 10) || 0),
         race_timeout_minutes: Math.max(1, parseInt(timeoutMins, 10) || 15),
-        wake_up_check_minutes: 5,
+        wake_up_check_minutes: wakeUpCheck ? 5 : null,
         missions,
         loser_rule,
         punishments,
@@ -403,6 +431,21 @@ export function AlarmBuilderModal({
                 }
               }}
             />
+
+            <View style={styles.bedtimeStrip}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                <Moon size={12} color={COLORS.violet} />
+                <Text style={styles.bedtimeLabel}>{t.builder.bedtimeTitle}</Text>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {computeOptimalBedtimes(hour, minute).map((b) => (
+                  <View key={b.cycles} style={styles.bedtimePill}>
+                    <Text style={styles.bedtimeTime}>{b.timeStr}</Text>
+                    <Text style={styles.bedtimeDur}>({b.hoursLabel})</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
 
             <Text style={styles.fieldLabel}>{t.builder.alarmTitle}</Text>
             <TextInput
@@ -524,6 +567,20 @@ export function AlarmBuilderModal({
               </View>
             </View>
 
+            <View style={[styles.toggleRow, { marginTop: 10 }]}>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <Text style={styles.toggleText}>👀 {t.builder.wakeCheckToggle}</Text>
+                <Text style={{ color: COLORS.textMuted, fontSize: 11, marginTop: 2 }}>
+                  {t.builder.wakeCheckSub}
+                </Text>
+              </View>
+              <Switch
+                value={wakeUpCheck}
+                onValueChange={setWakeUpCheck}
+                trackColor={{ false: '#D7D0C4', true: COLORS.mint }}
+              />
+            </View>
+
             {!localSoloMode && (
               <View style={{ gap: 6, marginTop: 14 }}>
                 <Text style={styles.fieldLabel}>{t.builder.loserRuleTitle}</Text>
@@ -570,7 +627,7 @@ export function AlarmBuilderModal({
               <Switch
                 value={phoneLockdown}
                 onValueChange={setPhoneLockdown}
-                trackColor={{ false: '#23263B', true: COLORS.crimson }}
+                trackColor={{ false: '#D7D0C4', true: COLORS.crimson }}
               />
             </View>
 
@@ -598,12 +655,41 @@ export function AlarmBuilderModal({
               <Switch
                 value={blockAppsEnabled}
                 onValueChange={setBlockAppsEnabled}
-                trackColor={{ false: '#23263B', true: COLORS.primary }}
+                trackColor={{ false: '#D7D0C4', true: COLORS.primary }}
               />
             </View>
 
             {blockAppsEnabled && (
               <View style={{ gap: 8, marginBottom: 8 }}>
+                <Text style={styles.fieldLabel}>{t.penalties.categoryPresetsLabel}</Text>
+                <View style={styles.chipWrap}>
+                  {(
+                    [
+                      ['Social', t.penalties.catSocial],
+                      ['Video', t.penalties.catVideo],
+                      ['Messaging', t.penalties.catMessaging],
+                      ['Gaming', t.penalties.catGaming],
+                      ['Browsers', t.penalties.catBrowsers],
+                    ] as const
+                  ).map(([catKey, catLbl]) => {
+                    const pkgs = PRESET_BLOCKED_APPS.filter((a) => a.category === catKey).map(
+                      (a) => a.packageId
+                    );
+                    const allIn = pkgs.length > 0 && pkgs.every((p) => selectedApps.includes(p));
+                    return (
+                      <SpringButton
+                        key={catKey}
+                        style={[styles.chip, allIn && styles.chipActive]}
+                        onPress={() => toggleCategory(catKey)}
+                      >
+                        <Text style={[styles.chipText, allIn && { color: '#FFFFFF' }]}>
+                          {catLbl}
+                        </Text>
+                      </SpringButton>
+                    );
+                  })}
+                </View>
+
                 <View style={styles.chipWrap}>
                   {PRESET_BLOCKED_APPS.map((app) => {
                     const active = selectedApps.includes(app.packageId);
@@ -779,7 +865,7 @@ export function AlarmBuilderModal({
             disabled={saving}
           >
             {saving ? (
-              <ActivityIndicator color={localSoloMode ? '#041A13' : '#FFFFFF'} />
+              <ActivityIndicator color="#FFFFFF" />
             ) : (
               <Text style={localSoloMode ? UI.mintBtnText : UI.primaryBtnText}>
                 {localSoloMode ? t.builder.saveSoloAlarm : t.builder.saveAlarm}
@@ -805,6 +891,29 @@ const styles = StyleSheet.create({
   },
   headerKicker: { color: COLORS.mint, fontSize: 10, fontWeight: '900', letterSpacing: 1.4 },
   headerTitle: { color: COLORS.text, fontSize: 20, fontWeight: '900' },
+  bedtimeStrip: {
+    marginTop: 10,
+    backgroundColor: COLORS.violetSoft,
+    borderColor: 'rgba(217, 107, 39, 0.22)',
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 10,
+  },
+  bedtimeLabel: { color: COLORS.violet, fontSize: 11, fontWeight: '800' },
+  bedtimePill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 9,
+    paddingVertical: 5,
+  },
+  bedtimeTime: { color: COLORS.text, fontSize: 12, fontWeight: '900' },
+  bedtimeDur: { color: COLORS.textMuted, fontSize: 10, fontWeight: '700' },
   body: { padding: 16, gap: 14, paddingBottom: 28 },
   sectionLabel: { color: COLORS.text, fontSize: 15, fontWeight: '900', marginBottom: 10 },
   fieldLabel: { color: COLORS.textMuted, fontSize: 12, fontWeight: '700', marginTop: 10, marginBottom: 6 },
@@ -825,7 +934,7 @@ const styles = StyleSheet.create({
   timingTile: {
     flex: 1,
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(7, 9, 17, 0.55)',
+    backgroundColor: COLORS.surface,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -833,7 +942,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   timingLabel: { color: COLORS.textMuted, fontSize: 12, fontWeight: '700' },
-  timingInput: { textAlign: 'center', fontSize: 17, fontWeight: '900', paddingVertical: 10 },
+  timingInput: { textAlign: 'center', fontSize: 17, fontWeight: '900', paddingVertical: 10, backgroundColor: '#FFFFFF' },
   selectRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -841,7 +950,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: COLORS.border,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    backgroundColor: COLORS.surface,
     gap: 8,
   },
   selectRowActive: { borderColor: COLORS.mint, backgroundColor: COLORS.mintSoft },
@@ -863,7 +972,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.border,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    backgroundColor: COLORS.surface,
   },
   chipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   chipDanger: { backgroundColor: COLORS.crimsonSoft, borderColor: COLORS.crimson },
@@ -872,7 +981,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
     padding: 12,
     borderRadius: 16,
-    backgroundColor: 'rgba(7,9,17,0.55)',
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
   },

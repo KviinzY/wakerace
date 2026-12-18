@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import {
   AlarmClock,
+  Award,
+  ChevronRight,
   Flame,
   Globe,
   Minus,
@@ -19,8 +21,10 @@ import {
 import { COLORS, UI } from '../theme';
 import { useI18n } from '../i18n';
 import { ALARM_SOUND_OPTIONS } from '../lib/alarmAudio';
+import { NextAlarmOccurrence } from '../lib/alarmTime';
 import { formatMissionLabel, formatPunishmentSummary } from '../lib/missionLabels';
 import { pickSystemRingtone, PRESET_BLOCKED_APPS } from '../lib/nativeBlocker';
+import { DayGrade } from '../lib/recapStore';
 import { saveDefaultRingtone } from '../lib/soloStore';
 import {
   ActivePunishment,
@@ -52,6 +56,12 @@ interface Props {
   onRerollDailyDrops: () => Promise<void>;
   onTestDropNow: () => void;
   onOpenPunishments: () => void;
+  onOpenRecap?: () => void;
+  todayGrade?: DayGrade;
+  todayReps?: number;
+  questsDoneCount?: number;
+  rankLabel?: string;
+  nextAlarm?: NextAlarmOccurrence | null;
   onSwitchOnline?: () => void;
 }
 
@@ -70,7 +80,7 @@ function makeQuickPunishment(mode: 'none' | 'apps' | 'lockdown'): PunishmentConf
     return [
       {
         type: 'app_block',
-        apps: PRESET_BLOCKED_APPS.slice(1, 4).map((a) => ({
+        apps: PRESET_BLOCKED_APPS.slice(0, 3).map((a) => ({
           display_name: a.displayName,
           android_package: a.packageId,
           ios_bundle_id: a.packageId,
@@ -100,6 +110,12 @@ export function SoloAlarmsScreen({
   onRerollDailyDrops,
   onTestDropNow,
   onOpenPunishments,
+  onOpenRecap,
+  todayGrade = 'C',
+  todayReps = 0,
+  questsDoneCount = 0,
+  rankLabel = 'Bronze Lv.1',
+  nextAlarm = null,
   onSwitchOnline,
 }: Props) {
   const { t, lang } = useI18n();
@@ -188,6 +204,17 @@ export function SoloAlarmsScreen({
         </View>
       </FadeSlideView>
 
+      <FadeSlideView delay={15} style={styles.nextAlarmPill}>
+        <AlarmClock size={14} color={nextAlarm ? COLORS.mint : COLORS.textDim} />
+        <Text style={styles.nextAlarmText} numberOfLines={1}>
+          {nextAlarm
+            ? `${t.home.nextAlarmTitle}: ${String(nextAlarm.alarm.hour).padStart(2, '0')}:${String(
+                nextAlarm.alarm.minute
+              ).padStart(2, '0')} (${t.home.nextAlarmIn} ${nextAlarm.hoursLeft}h ${nextAlarm.minsLeft}m)`
+            : `${t.home.nextAlarmTitle}: ${t.home.nextAlarmNone}`}
+        </Text>
+      </FadeSlideView>
+
       {activePunishments.length > 0 && (
         <FadeSlideView delay={30}>
           <SpringButton style={styles.penaltyBanner} onPress={onOpenPunishments}>
@@ -207,6 +234,40 @@ export function SoloAlarmsScreen({
         </FadeSlideView>
       )}
 
+      {onOpenRecap && (
+        <FadeSlideView delay={35}>
+          <SpringButton
+            style={[UI.card, { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }]}
+            onPress={onOpenRecap}
+          >
+            <View
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 11,
+                backgroundColor: COLORS.mintSoft,
+                borderWidth: 1,
+                borderColor: COLORS.mint,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ color: COLORS.mint, fontWeight: '900', fontSize: 16 }}>{todayGrade}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: COLORS.text, fontWeight: '800', fontSize: 14 }}>
+                {t.recap.homeCardTitle}
+              </Text>
+              <Text style={{ color: COLORS.textMuted, fontSize: 11 }}>
+                {todayReps} {t.friends.repsUnit} · {questsDoneCount}/3 Quests · {rankLabel}
+              </Text>
+            </View>
+            <Award size={16} color={COLORS.mint} />
+            <ChevronRight size={16} color={COLORS.mint} />
+          </SpringButton>
+        </FadeSlideView>
+      )}
+
       {/* Prominent 3-Card Hero Mode Selector */}
       <View style={styles.heroModesRow}>
         <SpringButton
@@ -219,7 +280,7 @@ export function SoloAlarmsScreen({
               soloTab === 'alarms' && { backgroundColor: COLORS.mint, borderColor: COLORS.mint },
             ]}
           >
-            <AlarmClock size={18} color={soloTab === 'alarms' ? '#041A13' : COLORS.mint} />
+            <AlarmClock size={18} color={soloTab === 'alarms' ? '#FFFFFF' : COLORS.mint} />
           </View>
           <Text
             numberOfLines={1}
@@ -243,7 +304,7 @@ export function SoloAlarmsScreen({
               soloTab === 'quick' && { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
             ]}
           >
-            <Zap size={18} color="#FFFFFF" />
+            <Zap size={18} color={soloTab === 'quick' ? '#FFFFFF' : COLORS.primary} />
           </View>
           <Text
             numberOfLines={1}
@@ -286,7 +347,7 @@ export function SoloAlarmsScreen({
       {soloTab === 'alarms' && (
         <FadeSlideView key="solo-alarms" style={{ gap: 12 }}>
           <SpringButton style={UI.mintBtn} onPress={onOpenBuilder}>
-            <Plus size={18} color="#041A13" />
+            <Plus size={18} color="#FFFFFF" />
             <Text style={UI.mintBtnText}>{t.solo.addAlarmBtn.replace(/^\+\s*/, '')}</Text>
           </SpringButton>
 
@@ -315,7 +376,7 @@ export function SoloAlarmsScreen({
                     <Switch
                       value={a.enabled}
                       onValueChange={() => onToggleAlarm(a.id)}
-                      trackColor={{ false: '#23263B', true: COLORS.mint }}
+                      trackColor={{ false: '#D7D0C4', true: COLORS.mint }}
                     />
                   </View>
 
@@ -418,7 +479,7 @@ export function SoloAlarmsScreen({
             style={UI.mintBtn}
             onPress={() => onStartQuickChallenge(quickMissions, makeQuickPunishment(quickPenalty))}
           >
-            <Zap size={18} color="#041A13" />
+            <Zap size={18} color={soloTab === 'quick' ? '#FFFFFF' : COLORS.primary} />
             <Text style={UI.mintBtnText}>{t.solo.quickStartBtn}</Text>
           </SpringButton>
         </FadeSlideView>
@@ -437,7 +498,7 @@ export function SoloAlarmsScreen({
               <Switch
                 value={dailyConfig.enabled}
                 onValueChange={(enabled) => void onUpdateDailyDrops({ ...dailyConfig, enabled }, true)}
-                trackColor={{ false: '#23263B', true: COLORS.mint }}
+                trackColor={{ false: '#D7D0C4', true: COLORS.mint }}
               />
             </View>
 
@@ -716,6 +777,18 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   offlinePillText: { color: COLORS.mint, fontSize: 10, fontWeight: '900' },
+  nextAlarmPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.glass,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+  },
+  nextAlarmText: { color: COLORS.textMuted, fontSize: 12, fontWeight: '800', flex: 1 },
   compactStats: { flexDirection: 'row', gap: 8 },
   statChip: {
     flex: 1,
@@ -775,7 +848,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.border,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: COLORS.surface,
   },
   presetChipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   presetText: { color: COLORS.textMuted, fontSize: 12, fontWeight: '700' },
@@ -807,17 +880,17 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 9,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderElevated,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepVal: { color: COLORS.mint, fontSize: 15, fontWeight: '900', minWidth: 32, textAlign: 'center' },
+  stepVal: { color: COLORS.primary, fontSize: 15, fontWeight: '900', minWidth: 32, textAlign: 'center' },
   timingRow: { flexDirection: 'row', gap: 10 },
   timingTile: {
     flex: 1,
-    backgroundColor: 'rgba(7,9,17,0.55)',
+    backgroundColor: COLORS.surface,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -853,7 +926,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
     alignItems: 'center',

@@ -8,6 +8,7 @@ import {
   StyleProp,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
   ViewStyle,
 } from 'react-native';
@@ -207,6 +208,63 @@ export function AnimatedNumberPop({
 }
 
 /**
+ * Smoothly animated progress bar for XP, Daily Quests, Badges, and Live AI Workout reps.
+ */
+export function AnimatedProgressBar({
+  pct,
+  color = COLORS.mint,
+  trackColor = COLORS.surface,
+  height = 6,
+  style,
+}: {
+  pct: number;
+  color?: string;
+  trackColor?: string;
+  height?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const clamped = Math.max(0, Math.min(100, pct));
+  const anim = useRef(new Animated.Value(clamped)).current;
+
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: clamped,
+      duration: 360,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [clamped, anim]);
+
+  const widthInterpolated = anim.interpolate({
+    inputRange: [0, 100],
+    outputRange: ['0%', '100%'],
+  });
+
+  return (
+    <View
+      style={[
+        {
+          height,
+          borderRadius: 99,
+          backgroundColor: trackColor,
+          overflow: 'hidden',
+        },
+        style,
+      ]}
+    >
+      <Animated.View
+        style={{
+          height: '100%',
+          width: widthInterpolated,
+          backgroundColor: color,
+          borderRadius: 99,
+        }}
+      />
+    </View>
+  );
+}
+
+/**
  * Smooth animated segmented / nav bar where the glowing pill glides horizontally
  * across tabs via Animated.spring on tab change.
  */
@@ -228,31 +286,58 @@ export function SlidingTabBar<T extends string>({
   onSelect: (key: T) => void;
   variant?: 'dock' | 'segment';
 }) {
-  const [width, setWidth] = useState(0);
+  const { width: windowWidth } = useWindowDimensions();
+  const [measuredWidth, setMeasuredWidth] = useState(0);
+  const containerRef = useRef<any>(null);
   const activeIdx = Math.max(
     0,
     items.findIndex((i) => i.key === activeKey)
   );
   const slideX = useRef(new Animated.Value(0)).current;
+  const hasSnappedRef = useRef(false);
   const padding = variant === 'dock' ? 6 : 4;
-  const tabW = width > 0 ? (width - padding * 2) / items.length : 0;
+  // Border is 1px each side -> inner content box is width - 2 - padding*2
+  const innerWidth = Math.max(0, measuredWidth - 2 - padding * 2);
+  const tabW = innerWidth > 0 && items.length > 0 ? innerWidth / items.length : 0;
+
+  // Re-measure on viewport resize (important on web/tablet rotation) so pill never drifts!
+  useEffect(() => {
+    const id = setTimeout(() => {
+      containerRef.current?.measure?.((_x: number, _y: number, w: number) => {
+        if (typeof w === 'number' && w > 0) {
+          setMeasuredWidth((prev) => (Math.abs(prev - w) > 0.5 ? w : prev));
+        }
+      });
+    }, 30);
+    return () => clearTimeout(id);
+  }, [windowWidth, items.length]);
 
   useEffect(() => {
     if (tabW <= 0) return;
+    const targetX = activeIdx * tabW;
+    if (!hasSnappedRef.current) {
+      hasSnappedRef.current = true;
+      slideX.setValue(targetX);
+      return;
+    }
     Animated.spring(slideX, {
-      toValue: activeIdx * tabW,
-      speed: 22,
-      bounciness: 8,
+      toValue: targetX,
+      speed: 24,
+      bounciness: 6,
       useNativeDriver: USE_NATIVE,
     }).start();
   }, [activeIdx, tabW, slideX]);
 
   const onLayout = (e: LayoutChangeEvent) => {
-    setWidth(e.nativeEvent.layout.width);
+    const w = e.nativeEvent.layout.width;
+    if (w > 0) {
+      setMeasuredWidth((prev) => (Math.abs(prev - w) > 0.5 ? w : prev));
+    }
   };
 
   return (
     <View
+      ref={containerRef}
       onLayout={onLayout}
       style={[
         styles.tabContainer,
@@ -289,10 +374,12 @@ export function SlidingTabBar<T extends string>({
               )}
               <Text
                 numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
                 style={[
                   styles.tabLabel,
-                  variant === 'segment' && { fontSize: 12 },
-                  active && { color: '#FFFFFF' },
+                  variant === 'segment' && { fontSize: 11, paddingHorizontal: 3 },
+                  active && { color: COLORS.primary },
                 ]}
               >
                 {item.label}
@@ -312,14 +399,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   dockContainer: {
-    backgroundColor: 'rgba(14, 18, 32, 0.92)',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 22,
+    borderColor: COLORS.borderElevated,
+    borderRadius: 24,
     padding: 6,
+    shadowColor: '#2B2116',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.09,
+    shadowRadius: 18,
+    elevation: 6,
   },
   segmentContainer: {
-    backgroundColor: 'rgba(7, 9, 17, 0.72)',
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: 15,
@@ -336,20 +428,29 @@ const styles = StyleSheet.create({
     left: 6,
     top: 6,
     bottom: 6,
-    backgroundColor: COLORS.primary,
-    borderRadius: 16,
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 1,
+    borderColor: 'rgba(240, 90, 55, 0.28)',
+    borderRadius: 18,
   },
   segmentPill: {
     left: 4,
     top: 4,
     bottom: 4,
-    backgroundColor: COLORS.primarySoft,
-    borderColor: COLORS.borderStrong,
+    backgroundColor: '#FFFFFF',
+    borderColor: COLORS.borderElevated,
     borderWidth: 1,
     borderRadius: 11,
+    shadowColor: '#2B2116',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    elevation: 2,
   },
   tabBtn: {
     flex: 1,
+    flexBasis: 0,
+    minWidth: 0,
     paddingVertical: 8,
     alignItems: 'center',
     justifyContent: 'center',

@@ -692,6 +692,9 @@ pub async fn finalize_race_if_open(
                         duration_minutes, ..
                     } => Some(now + Duration::minutes((*duration_minutes).max(5) as i64)),
                     PunishmentConfig::AppBlock { duration_mode, .. } => match duration_mode {
+                        BlockDurationMode::Minutes { minutes } => {
+                            Some(now + Duration::minutes((*minutes).max(1) as i64))
+                        }
                         BlockDurationMode::Hours { hours } => {
                             Some(now + Duration::hours((*hours).max(1) as i64))
                         }

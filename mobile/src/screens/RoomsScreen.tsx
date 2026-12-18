@@ -48,7 +48,7 @@ export function RoomsScreen({ api, rooms, onRefresh, onSelectRoom }: Props) {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
       <FadeSlideView>
         <Text style={styles.title}>{t.rooms.title}</Text>
       </FadeSlideView>
@@ -109,29 +109,40 @@ export function RoomsScreen({ api, rooms, onRefresh, onSelectRoom }: Props) {
       {err && <Text style={{ color: COLORS.crimson, textAlign: 'center' }}>{err}</Text>}
 
       <FadeSlideView delay={140} style={{ gap: 10 }}>
-        {rooms.map((r) => (
-          <SpringButton key={r.id} style={UI.cardElevated} onPress={() => onSelectRoom(r.id)}>
-            <View
-              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <View style={styles.iconBox}>
-                  <Users size={18} color="#FFFFFF" />
-                </View>
-                <View>
-                  <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '800' }}>
-                    {r.name}
-                  </Text>
-                  <Text style={{ color: COLORS.textMuted, fontSize: 12, marginTop: 2 }}>
-                    {t.rooms.inviteCode}: {r.invite_code} · {r.member_count}/{r.max_members}{' '}
-                    {t.rooms.members}
-                  </Text>
-                </View>
-              </View>
-              <ChevronRight size={18} color={COLORS.mint} />
+        {rooms.length === 0 ? (
+          <View style={[UI.card, { alignItems: 'center', paddingVertical: 28, gap: 10 }]}>
+            <View style={styles.emptyIconBadge}>
+              <Users size={30} color={COLORS.primary} />
             </View>
-          </SpringButton>
-        ))}
+            <Text style={{ color: COLORS.textMuted, fontSize: 13, textAlign: 'center', maxWidth: 270, lineHeight: 19 }}>
+              {t.rooms.noRooms}
+            </Text>
+          </View>
+        ) : (
+          rooms.map((r) => (
+            <SpringButton key={r.id} style={UI.cardElevated} onPress={() => onSelectRoom(r.id)}>
+              <View
+                style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <View style={styles.iconBox}>
+                    <Users size={18} color="#FFFFFF" />
+                  </View>
+                  <View>
+                    <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '800' }}>
+                      {r.name}
+                    </Text>
+                    <Text style={{ color: COLORS.textMuted, fontSize: 12, marginTop: 2 }}>
+                      {t.rooms.inviteCode}: {r.invite_code} · {r.member_count}/{r.max_members}{' '}
+                      {t.rooms.members}
+                    </Text>
+                  </View>
+                </View>
+                <ChevronRight size={18} color={COLORS.mint} />
+              </View>
+            </SpringButton>
+          ))
+        )}
       </FadeSlideView>
     </ScrollView>
   );
@@ -156,14 +167,14 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepVal: {
-    color: COLORS.mint,
+    color: COLORS.primary,
     fontSize: 19,
     fontWeight: '900',
     minWidth: 28,
@@ -175,6 +186,16 @@ const styles = StyleSheet.create({
     height: 40,
     borderRadius: 12,
     backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyIconBadge: {
+    width: 64,
+    height: 64,
+    borderRadius: 20,
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 1,
+    borderColor: 'rgba(240, 90, 55, 0.22)',
     alignItems: 'center',
     justifyContent: 'center',
   },

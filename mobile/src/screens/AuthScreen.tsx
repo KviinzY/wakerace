@@ -59,13 +59,13 @@ export function AuthScreen({ api, onAuthenticated, onEnterSoloMode }: Props) {
         <View style={styles.brandBadge}>
           <Image
             source={require('../../assets/icon.png')}
-            style={{ width: 24, height: 24, borderRadius: 7 }}
+            style={{ width: 22, height: 22, borderRadius: 6 }}
           />
           <Text style={styles.brandText}>{t.app.name}</Text>
         </View>
         <SpringButton style={UI.pill} onPress={() => setLang(lang === 'en' ? 'sr' : 'en')}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Globe size={13} color={COLORS.mint} />
+            <Globe size={13} color={COLORS.primary} />
             <Text style={{ color: COLORS.text, fontSize: 12, fontWeight: '700' }}>
               {lang === 'en' ? 'EN / SR' : 'SR / EN'}
             </Text>
@@ -73,7 +73,14 @@ export function AuthScreen({ api, onAuthenticated, onEnterSoloMode }: Props) {
         </SpringButton>
       </FadeSlideView>
 
-      <FadeSlideView delay={60} style={styles.hero}>
+      <FadeSlideView delay={50} style={styles.hero}>
+        <View style={styles.heroArtWrap}>
+          <Image
+            source={require('../../assets/icon.png')}
+            style={styles.heroArt}
+            resizeMode="cover"
+          />
+        </View>
         <Text style={styles.heroTitle}>{t.app.tagline}</Text>
         <Text style={styles.heroSub}>{t.auth.subtitle}</Text>
       </FadeSlideView>
@@ -175,7 +182,7 @@ export function AuthScreen({ api, onAuthenticated, onEnterSoloMode }: Props) {
             style={UI.mintBtn}
             onPress={() => onEnterSoloMode(displayName.trim() || 'Solo Racer')}
           >
-            <AlarmClock size={17} color="#041A13" />
+            <AlarmClock size={17} color="#FFFFFF" />
             <Text style={UI.mintBtnText}>{t.solo.enterSoloBtn}</Text>
           </SpringButton>
 
@@ -208,21 +215,38 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    backgroundColor: COLORS.primary,
-    paddingHorizontal: 13,
-    paddingVertical: 7,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.borderElevated,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: 999,
   },
-  brandText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },
-  hero: { gap: 8 },
+  brandText: { color: COLORS.text, fontWeight: '800', fontSize: 14 },
+  hero: { gap: 8, alignItems: 'center' },
+  heroArtWrap: {
+    width: 86,
+    height: 86,
+    borderRadius: 24,
+    overflow: 'hidden',
+    backgroundColor: COLORS.primary,
+    marginBottom: 6,
+    shadowColor: '#F05A37',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.28,
+    shadowRadius: 18,
+    elevation: 6,
+  },
+  heroArt: { width: '100%', height: '100%' },
   heroTitle: {
     color: COLORS.text,
-    fontSize: 32,
+    fontSize: 30,
     fontWeight: '900',
-    lineHeight: 38,
+    lineHeight: 36,
     letterSpacing: -0.5,
+    textAlign: 'center',
   },
-  heroSub: { color: COLORS.textMuted, fontSize: 14, lineHeight: 20 },
+  heroSub: { color: COLORS.textMuted, fontSize: 13.5, lineHeight: 20, textAlign: 'center', maxWidth: 320 },
   label: { color: COLORS.textMuted, fontSize: 12, fontWeight: '700', marginBottom: 6 },
   errText: { color: COLORS.crimson, fontSize: 13, textAlign: 'center' },
   toggleLink: { paddingVertical: 6, alignItems: 'center' },

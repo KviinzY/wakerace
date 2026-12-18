@@ -16,15 +16,21 @@ export interface NativePermissionsStatus {
 }
 
 export const PRESET_BLOCKED_APPS: NativeAppInfo[] = [
-  { displayName: 'WhatsApp', packageId: 'com.whatsapp', category: 'Messaging' },
   { displayName: 'Instagram', packageId: 'com.instagram.android', category: 'Social' },
   { displayName: 'TikTok', packageId: 'com.zhiliaoapp.musically', category: 'Social' },
-  { displayName: 'YouTube', packageId: 'com.google.android.youtube', category: 'Video' },
-  { displayName: 'Viber', packageId: 'com.viber.voip', category: 'Messaging' },
   { displayName: 'Snapchat', packageId: 'com.snapchat.android', category: 'Social' },
-  { displayName: 'Discord', packageId: 'com.discord', category: 'Messaging' },
-  { displayName: 'Spotify', packageId: 'com.spotify.music', category: 'Music' },
+  { displayName: 'Reddit', packageId: 'com.reddit.frontpage', category: 'Social' },
+  { displayName: 'YouTube', packageId: 'com.google.android.youtube', category: 'Video' },
   { displayName: 'Netflix', packageId: 'com.netflix.mediaclient', category: 'Video' },
+  { displayName: 'Twitch', packageId: 'tv.twitch.android.app', category: 'Video' },
+  { displayName: 'WhatsApp', packageId: 'com.whatsapp', category: 'Messaging' },
+  { displayName: 'Viber', packageId: 'com.viber.voip', category: 'Messaging' },
+  { displayName: 'Discord', packageId: 'com.discord', category: 'Messaging' },
+  { displayName: 'Telegram', packageId: 'org.telegram.messenger', category: 'Messaging' },
+  { displayName: 'Roblox', packageId: 'com.roblox.client', category: 'Gaming' },
+  { displayName: 'Clash Royale', packageId: 'com.supercell.clashroyale', category: 'Gaming' },
+  { displayName: 'Chrome', packageId: 'com.android.chrome', category: 'Browsers' },
+  { displayName: 'Spotify', packageId: 'com.spotify.music', category: 'Video' },
 ];
 
 export interface SystemRingtoneInfo {

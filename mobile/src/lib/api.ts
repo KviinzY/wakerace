@@ -1,6 +1,10 @@
 import {
   ActivePunishment,
   AlarmSound,
+  FriendChallenge,
+  FriendChallengeKind,
+  FriendRequestItem,
+  FriendsHubResponse,
   LoserRule,
   MissionConfig,
   MissionStep,
@@ -254,5 +258,112 @@ export class ApiClient {
       method: 'POST',
       body: JSON.stringify({ mission }),
     });
+  }
+
+  updateActiveHours(active_start_hour: number, active_end_hour: number, tz_offset_minutes: number) {
+    return this.req<{
+      active_start_hour: number;
+      active_end_hour: number;
+      tz_offset_minutes: number;
+    }>('/api/profile/active-hours', {
+      method: 'PUT',
+      body: JSON.stringify({ active_start_hour, active_end_hour, tz_offset_minutes }),
+    });
+  }
+
+  syncStats(payload: {
+    date_key: string;
+    today_reps: number;
+    total_reps: number;
+    weekly_reps: number;
+    weekly_points: number;
+    alarms_completed: number;
+    duels_won: number;
+    event_summary?: string;
+    event_kind?: string;
+    event_reps?: number;
+  }) {
+    return this.req<{ ok: boolean }>('/api/stats/sync', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  getFriendsHub() {
+    return this.req<FriendsHubResponse>('/api/friends/hub');
+  }
+
+  sendFriendRequest(identifier: string) {
+    return this.req<FriendRequestItem>('/api/friends/request', {
+      method: 'POST',
+      body: JSON.stringify({ identifier }),
+    });
+  }
+
+  respondFriendRequest(requestId: string, action: 'accept' | 'decline') {
+    return this.req<{ ok: boolean; status: string }>(`/api/friends/requests/${requestId}/respond`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    });
+  }
+
+  removeFriend(friendUserId: string) {
+    return this.req<{ ok: boolean }>(`/api/friends/${friendUserId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  createFriendChallenge(payload: {
+    recipient_id: string;
+    kind: FriendChallengeKind;
+    mission: MissionStep;
+    punishment: PunishmentConfig;
+    deadline_minutes: number;
+    parent_challenge_id?: string | null;
+    note?: string | null;
+  }) {
+    return this.req<FriendChallenge>('/api/friends/challenges', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  respondFriendChallenge(
+    challengeId: string,
+    action: 'accept' | 'decline' | 'counter',
+    counter?: {
+      mission?: MissionStep;
+      punishment?: PunishmentConfig;
+      deadline_minutes?: number;
+      note?: string | null;
+    }
+  ) {
+    return this.req<FriendChallenge>(`/api/friends/challenges/${challengeId}/respond`, {
+      method: 'POST',
+      body: JSON.stringify({ action, ...counter }),
+    });
+  }
+
+  completeFriendChallenge(challengeId: string, elapsed_ms: number) {
+    return this.req<FriendChallenge>(`/api/friends/challenges/${challengeId}/complete`, {
+      method: 'POST',
+      body: JSON.stringify({ elapsed_ms }),
+    });
+  }
+
+  failFriendChallenge(challengeId: string) {
+    return this.req<FriendChallenge>(`/api/friends/challenges/${challengeId}/fail`, {
+      method: 'POST',
+    });
+  }
+
+  reactFeedItem(activityId: string, reaction: 'hype' | 'roast') {
+    return this.req<{ hype_count: number; roast_count: number }>(
+      `/api/friends/feed/${activityId}/react`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reaction }),
+      }
+    );
   }
 }

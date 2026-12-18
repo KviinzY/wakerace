@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { BellOff, Check, Globe, LogOut, Music, Shield } from 'lucide-react-native';
+import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { BellOff, Check, Clock, Globe, LogOut, Minus, Music, Plus, Shield, Volume2 } from 'lucide-react-native';
 import { COLORS, UI } from '../theme';
 import { useI18n } from '../i18n';
+import { isCoachAudioEnabled, loadCoachAudioPref, setCoachAudioEnabled } from '../lib/alarmAudio';
 import {
   getDefaultAlarmRingtone,
   getPermissionsStatus,
@@ -17,14 +18,32 @@ interface Props {
   serverUrl: string;
   username: string;
   isOfflineMode?: boolean;
+  activeStartHour?: number;
+  activeEndHour?: number;
+  onSaveActiveHours?: (startHour: number, endHour: number) => Promise<void>;
   onSaveServerUrl: (url: string) => void;
   onEmergencyStopAlarms: () => Promise<void>;
   onSignOut: () => void;
 }
 
+const MIN_ACTIVE_HOURS = 4;
+
+export function computeActiveWindowHours(startHour: number, endHour: number): number {
+  if (startHour === 0 && endHour >= 24) return 24;
+  const s = ((startHour % 24) + 24) % 24;
+  if (endHour >= 24) return 24 - s;
+  const e = ((endHour % 24) + 24) % 24;
+  if (e > s) return e - s;
+  if (e < s) return 24 - s + e;
+  return 0;
+}
+
 export function SettingsScreen({
   serverUrl,
   isOfflineMode = false,
+  activeStartHour = 8,
+  activeEndHour = 22,
+  onSaveActiveHours,
   onSaveServerUrl,
   onEmergencyStopAlarms,
   onSignOut,
@@ -33,9 +52,22 @@ export function SettingsScreen({
   const [url, setUrl] = useState(serverUrl);
   const [savedMsg, setSavedMsg] = useState(false);
   const [resetDone, setResetDone] = useState(false);
+  const [startHour, setStartHour] = useState(activeStartHour);
+  const [endHour, setEndHour] = useState(activeEndHour);
+  const [hoursSaved, setHoursSaved] = useState(false);
+  const [hoursError, setHoursError] = useState<string | null>(null);
+  const [coachAudio, setCoachAudio] = useState(() => isCoachAudioEnabled());
   const [perms, setPerms] = useState<NativePermissionsStatus | null>(null);
   const [ringtoneUri, setRingtoneUri] = useState('default');
   const [ringtoneTitle, setRingtoneTitle] = useState('Phone Default Alarm');
+
+  const activeHoursSpan = computeActiveWindowHours(startHour, endHour);
+  const hoursTooShort = activeHoursSpan < MIN_ACTIVE_HOURS;
+
+  useEffect(() => {
+    setStartHour(activeStartHour);
+    setEndHour(activeEndHour);
+  }, [activeStartHour, activeEndHour]);
 
   const loadPerms = () => {
     getPermissionsStatus().then(setPerms).catch(() => {});
@@ -43,6 +75,7 @@ export function SettingsScreen({
 
   useEffect(() => {
     loadPerms();
+    loadCoachAudioPref().then(setCoachAudio).catch(() => {});
     loadDefaultRingtone()
       .then(async (saved) => {
         if (saved?.uri) {
@@ -110,6 +143,126 @@ export function SettingsScreen({
           </SpringButton>
         </View>
       </FadeSlideView>
+
+      {/* AI Coach Audio Cues */}
+      <FadeSlideView delay={90} style={UI.cardElevated}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Volume2 size={18} color={COLORS.mint} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.cardTitle}>{t.settings.coachAudioTitle}</Text>
+            <Text style={styles.subNote}>{t.settings.coachAudioSub}</Text>
+          </View>
+          <Switch
+            value={coachAudio}
+            onValueChange={(val) => {
+              setCoachAudio(val);
+              void setCoachAudioEnabled(val);
+            }}
+            trackColor={{ false: '#D7D0C4', true: COLORS.mint }}
+          />
+        </View>
+      </FadeSlideView>
+
+      {/* Friend Active Hours (DND Protection) */}
+      {!isOfflineMode && onSaveActiveHours && (
+        <FadeSlideView delay={100} style={UI.cardElevated}>
+          <View style={styles.row}>
+            <Clock size={18} color={COLORS.primary} />
+            <Text style={styles.cardTitle}>{t.settings.activeHoursTitle}</Text>
+          </View>
+          <Text style={styles.subNote}>{t.settings.activeHoursSub}</Text>
+          <View style={styles.hoursRow}>
+            <View style={styles.hourCtrl}>
+              <Text style={styles.hourLbl}>{t.settings.activeHoursFrom}</Text>
+              <View style={styles.hourBtns}>
+                <SpringButton
+                  style={styles.hourBtn}
+                  onPress={() => setStartHour((h) => (h + 23) % 24)}
+                >
+                  <Minus size={14} color={COLORS.text} />
+                </SpringButton>
+                <Text style={styles.hourVal}>{String(startHour).padStart(2, '0')}:00</Text>
+                <SpringButton
+                  style={styles.hourBtn}
+                  onPress={() => setStartHour((h) => (h + 1) % 24)}
+                >
+                  <Plus size={14} color={COLORS.text} />
+                </SpringButton>
+              </View>
+            </View>
+            <View style={styles.hourCtrl}>
+              <Text style={styles.hourLbl}>{t.settings.activeHoursTo}</Text>
+              <View style={styles.hourBtns}>
+                <SpringButton
+                  style={styles.hourBtn}
+                  onPress={() => setEndHour((h) => (h <= 1 ? 24 : h - 1))}
+                >
+                  <Minus size={14} color={COLORS.text} />
+                </SpringButton>
+                <Text style={styles.hourVal}>{String(endHour).padStart(2, '0')}:00</Text>
+                <SpringButton
+                  style={styles.hourBtn}
+                  onPress={() => setEndHour((h) => (h >= 24 ? 1 : h + 1))}
+                >
+                  <Plus size={14} color={COLORS.text} />
+                </SpringButton>
+              </View>
+            </View>
+          </View>
+          <View
+            style={{
+              marginTop: 10,
+              paddingVertical: 7,
+              paddingHorizontal: 10,
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: hoursTooShort ? 'rgba(255,59,107,0.45)' : 'rgba(46,229,181,0.35)',
+              backgroundColor: hoursTooShort ? COLORS.crimsonSoft : COLORS.mintSoft,
+            }}
+          >
+            <Text
+              style={{
+                color: hoursTooShort ? COLORS.crimson : COLORS.mint,
+                fontSize: 12,
+                fontWeight: '800',
+                textAlign: 'center',
+              }}
+            >
+              {hoursTooShort
+                ? t.settings.activeHoursMinError
+                : `${t.settings.activeHoursSummary}: ${activeHoursSpan}h · ${t.settings.activeHoursProtected}: ${24 - activeHoursSpan}h`}
+            </Text>
+          </View>
+          {hoursError && (
+            <Text style={{ color: COLORS.crimson, fontSize: 12, fontWeight: '700', marginTop: 6, textAlign: 'center' }}>
+              {hoursError}
+            </Text>
+          )}
+          <SpringButton
+            style={[UI.secondaryBtn, { marginTop: 10 }]}
+            disabled={hoursTooShort}
+            onPress={async () => {
+              setHoursError(null);
+              try {
+                await onSaveActiveHours(startHour, endHour);
+                setHoursSaved(true);
+                setTimeout(() => setHoursSaved(false), 1800);
+              } catch (e: any) {
+                setHoursError(e?.message || t.settings.activeHoursMinError);
+              }
+            }}
+          >
+            {hoursSaved ? (
+              <Check size={15} color={COLORS.mint} />
+            ) : (
+              <Clock size={15} color={COLORS.primary} />
+            )}
+            <Text style={[UI.secondaryBtnText, hoursSaved && { color: COLORS.mint }]}>
+              {hoursSaved ? t.settings.hoursSavedMsg : t.settings.saveHoursBtn}
+            </Text>
+          </SpringButton>
+        </FadeSlideView>
+      )}
 
       {/* Permissions */}
       <FadeSlideView delay={120} style={UI.cardElevated}>
@@ -257,4 +410,28 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 4,
   },
+  hoursRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  hourCtrl: {
+    flex: 1,
+    backgroundColor: COLORS.glass,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 10,
+    gap: 6,
+    alignItems: 'center',
+  },
+  hourLbl: { color: COLORS.textMuted, fontSize: 11, fontWeight: '700' },
+  hourBtns: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  hourBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hourVal: { color: COLORS.text, fontSize: 14, fontWeight: '900' },
 });

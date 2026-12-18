@@ -95,10 +95,76 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), sqlx::Error> {
             body TEXT NOT NULL,
             created_at TEXT NOT NULL
         );",
+        "CREATE TABLE IF NOT EXISTS friendships (
+            id TEXT PRIMARY KEY,
+            user_a TEXT NOT NULL,
+            user_b TEXT NOT NULL,
+            requester_id TEXT NOT NULL,
+            status TEXT NOT NULL,
+            mutual_streak INTEGER NOT NULL DEFAULT 0,
+            last_mutual_date TEXT,
+            created_at TEXT NOT NULL,
+            UNIQUE(user_a, user_b)
+        );",
+        "CREATE TABLE IF NOT EXISTS friend_challenges (
+            id TEXT PRIMARY KEY,
+            sender_id TEXT NOT NULL,
+            sender_name TEXT NOT NULL,
+            recipient_id TEXT NOT NULL,
+            recipient_name TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            status TEXT NOT NULL,
+            turn_user_id TEXT NOT NULL,
+            mission_json TEXT NOT NULL,
+            punishment_json TEXT NOT NULL,
+            deadline_minutes INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            accepted_at TEXT,
+            expires_at TEXT,
+            completed_at TEXT,
+            sender_elapsed_ms INTEGER,
+            recipient_elapsed_ms INTEGER,
+            sender_failed INTEGER NOT NULL DEFAULT 0,
+            recipient_failed INTEGER NOT NULL DEFAULT 0,
+            winner_id TEXT,
+            reverse_available INTEGER NOT NULL DEFAULT 0,
+            reverse_used INTEGER NOT NULL DEFAULT 0,
+            parent_challenge_id TEXT,
+            note TEXT
+        );",
+        "CREATE TABLE IF NOT EXISTS activity_feed (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            username TEXT NOT NULL,
+            display_name TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            reps_count INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );",
+        "CREATE TABLE IF NOT EXISTS activity_reactions (
+            activity_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            reaction TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (activity_id, user_id)
+        );",
     ];
 
     for sql in stmts {
         sqlx::query(sql).execute(pool).await?;
     }
+
+    let alter_stmts = [
+        "ALTER TABLE users ADD COLUMN friend_code TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE users ADD COLUMN active_start_hour INTEGER NOT NULL DEFAULT 8;",
+        "ALTER TABLE users ADD COLUMN active_end_hour INTEGER NOT NULL DEFAULT 22;",
+        "ALTER TABLE users ADD COLUMN tz_offset_minutes INTEGER NOT NULL DEFAULT 0;",
+        "ALTER TABLE users ADD COLUMN stats_json TEXT NOT NULL DEFAULT '{}';",
+    ];
+    for sql in alter_stmts {
+        let _ = sqlx::query(sql).execute(pool).await;
+    }
+
     Ok(())
 }

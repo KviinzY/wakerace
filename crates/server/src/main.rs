@@ -34,6 +34,31 @@ async fn main() {
     let state = AppState::new(pool, jwt_secret, gemini_api_key, gemini_model);
     let app = build_router(state);
 
+    let keepalive_base = std::env::var("KEEPALIVE_URL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            std::env::var("RENDER_EXTERNAL_URL")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+        });
+    if let Some(base) = keepalive_base {
+        let ping_url = format!("{}/health", base.trim_end_matches('/'));
+        tokio::spawn(async move {
+            let client = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(30))
+                .build()
+                .unwrap_or_default();
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+                if let Err(err) = client.get(&ping_url).send().await {
+                    tracing::warn!("Keep-alive ping failed for {ping_url}: {err}");
+                }
+            }
+        });
+        info!("Keep-alive self-ping enabled every 10 minutes");
+    }
+
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     info!("WakeRace server listening on http://{addr}");
 

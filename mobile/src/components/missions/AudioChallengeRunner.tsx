@@ -170,7 +170,7 @@ const styles = StyleSheet.create({
   meterTrack: {
     flex: 1,
     height: 14,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: COLORS.surface,
     borderRadius: 99,
     overflow: 'hidden',
   },
@@ -178,7 +178,7 @@ const styles = StyleSheet.create({
   dbText: { color: COLORS.textMuted, width: 38, textAlign: 'right', fontSize: 12 },
   progressTrack: {
     height: 8,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: COLORS.surface,
     borderRadius: 99,
     overflow: 'hidden',
   },

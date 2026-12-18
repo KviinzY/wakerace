@@ -5,6 +5,14 @@ use uuid::Uuid;
 use crate::missions::MissionStep;
 use crate::punishments::{ActivePunishment, LoserRule, PunishmentConfig};
 
+fn default_active_start_hour() -> u8 {
+    8
+}
+
+fn default_active_end_hour() -> u8 {
+    22
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserProfile {
     pub id: Uuid,
@@ -17,6 +25,14 @@ pub struct UserProfile {
     pub vacation_passes: i32,
     pub completed_challenges: i32,
     pub is_guest: bool,
+    #[serde(default)]
+    pub friend_code: String,
+    #[serde(default = "default_active_start_hour")]
+    pub active_start_hour: u8,
+    #[serde(default = "default_active_end_hour")]
+    pub active_end_hour: u8,
+    #[serde(default)]
+    pub tz_offset_minutes: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Platform, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import {
   ArrowLeft,
   CalendarOff,
@@ -68,13 +68,17 @@ export function RoomDetailScreen({
     load();
   }, [roomId]);
 
-  const copyCode = () => {
+  const copyCode = async () => {
     if (!room) return;
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(room.invite_code).catch(() => {});
-    }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    try {
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(room.invite_code);
+      } else {
+        await Share.share({ message: `Join my WakeRace room "${room.name}"! Code: ${room.invite_code}` });
+      }
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {}
   };
 
   const handleSendChat = async () => {
@@ -460,7 +464,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
     alignItems: 'center',

@@ -1,39 +1,61 @@
 import { StyleSheet } from 'react-native';
 
 /**
- * WakeRace "Midnight Dawn" palette:
- * Deep midnight indigo-obsidian canvas paired with frosted slate glass,
- * Electric Indigo-Violet primary actions, Dawn Mint positive accents,
- * Sunrise Amber streaks, and Rose Crimson penalties.
+ * WakeRace "Fresh Morning Light" palette:
+ * Warm sunlit linen canvas paired with crisp pure-white elevated cards,
+ * Signature Sunrise Coral primary actions, Botanical Sage success states,
+ * Honey Gold streaks, and Editorial Ink typography — zero neon, zero dark gloom.
  */
 export const COLORS = {
-  bg: '#070911',
-  surface: '#0E1220',
-  glass: 'rgba(255, 255, 255, 0.045)',
-  glassElevated: 'rgba(255, 255, 255, 0.075)',
-  border: 'rgba(255, 255, 255, 0.10)',
-  borderStrong: 'rgba(124, 92, 255, 0.36)',
-  text: '#F8FAFC',
-  textMuted: '#94A3B8',
-  textDim: '#64748B',
-  // Primary Electric Indigo-Violet
-  primary: '#7C5CFF',
-  primarySoft: 'rgba(124, 92, 255, 0.16)',
-  // Positive Dawn Mint (kept alias `volt`/`emerald` for compatibility)
-  mint: '#2EE5B5',
-  mintSoft: 'rgba(46, 229, 181, 0.14)',
-  volt: '#2EE5B5',
-  voltSoft: 'rgba(46, 229, 181, 0.14)',
-  emerald: '#2EE5B5',
-  emeraldSoft: 'rgba(46, 229, 181, 0.14)',
-  cyan: '#38BDF8',
-  cyanSoft: 'rgba(56, 189, 248, 0.15)',
-  violet: '#A78BFA',
-  violetSoft: 'rgba(167, 139, 250, 0.15)',
-  amber: '#FFB547',
-  amberSoft: 'rgba(255, 181, 71, 0.14)',
-  crimson: '#FF3B6B',
-  crimsonSoft: 'rgba(255, 59, 107, 0.15)',
+  bg: '#F7F4EE',
+  surface: '#EFEAE0',
+  surfaceElevated: '#FFFFFF',
+  glass: '#FFFFFF',
+  glassElevated: '#FFFFFF',
+  border: '#E6DFD3',
+  borderElevated: '#DFD7C8',
+  borderStrong: 'rgba(240, 90, 55, 0.36)',
+  text: '#17191E',
+  textMuted: '#636A78',
+  textDim: '#9197A3',
+  // Signature Sunrise Coral
+  primary: '#F05A37',
+  primarySoft: '#FFF0EB',
+  // Botanical Sage Green (kept alias `volt`/`emerald` for compatibility)
+  mint: '#169C6B',
+  mintSoft: '#E8F7F1',
+  volt: '#169C6B',
+  voltSoft: '#E8F7F1',
+  emerald: '#169C6B',
+  emeraldSoft: '#E8F7F1',
+  // Clear Morning Sky Blue
+  cyan: '#2574D9',
+  cyanSoft: '#EAF3FE',
+  // Warm Terracotta Apricot
+  violet: '#D96B27',
+  violetSoft: '#FEF2E8',
+  // Warm Honey Gold
+  amber: '#D98218',
+  amberSoft: '#FEF5E6',
+  // Editorial Berry Red (penalties / danger)
+  crimson: '#D92D4B',
+  crimsonSoft: '#FDECEF',
+};
+
+const cardShadow = {
+  shadowColor: '#2B2116',
+  shadowOffset: { width: 0, height: 4 },
+  shadowOpacity: 0.055,
+  shadowRadius: 12,
+  elevation: 2,
+};
+
+const elevatedShadow = {
+  shadowColor: '#2B2116',
+  shadowOffset: { width: 0, height: 8 },
+  shadowOpacity: 0.08,
+  shadowRadius: 18,
+  elevation: 4,
 };
 
 export const UI = StyleSheet.create({
@@ -43,25 +65,27 @@ export const UI = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 20,
     padding: 16,
+    ...cardShadow,
   },
   cardElevated: {
     backgroundColor: COLORS.glassElevated,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderElevated,
     borderWidth: 1,
     borderRadius: 22,
     padding: 18,
+    ...elevatedShadow,
   },
   pill: {
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: COLORS.borderElevated,
+    backgroundColor: '#FFFFFF',
   },
   input: {
-    backgroundColor: 'rgba(7, 9, 17, 0.72)',
-    borderColor: COLORS.border,
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.borderElevated,
     borderWidth: 1,
     borderRadius: 14,
     paddingHorizontal: 14,
@@ -78,6 +102,11 @@ export const UI = StyleSheet.create({
     justifyContent: 'center',
     flexDirection: 'row',
     gap: 8,
+    shadowColor: '#F05A37',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    elevation: 4,
   },
   primaryBtnText: {
     color: '#FFFFFF',
@@ -93,15 +122,20 @@ export const UI = StyleSheet.create({
     justifyContent: 'center',
     flexDirection: 'row',
     gap: 8,
+    shadowColor: '#169C6B',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    elevation: 3,
   },
   mintBtnText: {
-    color: '#041A13',
-    fontWeight: '900',
+    color: '#FFFFFF',
+    fontWeight: '800',
     fontSize: 15,
   },
   secondaryBtn: {
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    borderColor: COLORS.border,
+    backgroundColor: '#FFFFFF',
+    borderColor: COLORS.borderElevated,
     borderWidth: 1,
     borderRadius: 16,
     paddingVertical: 13,
@@ -118,7 +152,7 @@ export const UI = StyleSheet.create({
   },
   dangerBtn: {
     backgroundColor: COLORS.crimsonSoft,
-    borderColor: 'rgba(255, 59, 107, 0.42)',
+    borderColor: 'rgba(217, 45, 75, 0.30)',
     borderWidth: 1,
     borderRadius: 16,
     paddingVertical: 13,

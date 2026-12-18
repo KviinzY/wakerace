@@ -154,6 +154,9 @@ function computeExpiresAt(config: PunishmentConfig, nowMs: number): string | nul
     return new Date(nowMs + Math.max(1, config.duration_minutes) * 60_000).toISOString();
   }
   if (config.type === 'app_block') {
+    if (config.duration_mode.mode === 'minutes') {
+      return new Date(nowMs + Math.max(1, config.duration_mode.minutes) * 60_000).toISOString();
+    }
     if (config.duration_mode.mode === 'hours') {
       return new Date(nowMs + Math.max(1, config.duration_mode.hours) * 3_600_000).toISOString();
     }

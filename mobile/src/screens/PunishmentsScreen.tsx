@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Modal, Platform, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CheckCircle2, Lock, ShieldAlert, Smartphone, Unlock, X } from 'lucide-react-native';
+import { Clock, Lock, ShieldAlert, ShieldCheck, Smartphone, Unlock, X } from 'lucide-react-native';
 import { COLORS, UI } from '../theme';
 import { useI18n } from '../i18n';
 import { ApiClient } from '../lib/api';
@@ -16,17 +16,31 @@ interface Props {
   api: ApiClient;
   punishments: ActivePunishment[];
   onRedeemLocal?: (punishmentId: string) => Promise<void>;
+  onRedeemMissionCompleted?: (mission: MissionConfig) => Promise<void>;
   onRefresh: () => void;
 }
 
-export function PunishmentsScreen({ api, punishments, onRedeemLocal, onRefresh }: Props) {
+export function PunishmentsScreen({
+  api,
+  punishments,
+  onRedeemLocal,
+  onRedeemMissionCompleted,
+  onRefresh,
+}: Props) {
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [previewLock, setPreviewLock] = useState<ActivePunishment | null>(null);
   const [redeemTarget, setRedeemTarget] = useState<{
     punishment: ActivePunishment;
     mission: MissionConfig;
   } | null>(null);
+
+  useEffect(() => {
+    if (punishments.length === 0) return;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [punishments.length]);
 
   const startRedemption = (p: ActivePunishment) => {
     let mission: MissionConfig = { type: 'pose_exercise', exercise: 'pushups', target: 25 };
@@ -51,6 +65,7 @@ export function PunishmentsScreen({ api, punishments, onRedeemLocal, onRefresh }
     } else {
       await api.redeemPunishment(redeemTarget.punishment.id).catch(() => {});
     }
+    await onRedeemMissionCompleted?.(redeemTarget.mission);
     await stopAppBlock(redeemTarget.punishment.id);
     setRedeemTarget(null);
     onRefresh();
@@ -73,21 +88,31 @@ export function PunishmentsScreen({ api, punishments, onRedeemLocal, onRefresh }
   const isPreviewFullPhone = previewLock?.config.type === 'phone_lockdown';
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
       <FadeSlideView>
         <Text style={styles.title}>{t.penalties.title}</Text>
       </FadeSlideView>
 
+      {punishments.length > 0 && (
+        <FadeSlideView delay={30} style={[UI.card, { borderColor: 'rgba(255,181,71,0.35)' }]}>
+          <Text style={{ color: COLORS.amber, fontSize: 12, fontWeight: '700', lineHeight: 17 }}>
+            {t.penalties.focusBanner}
+          </Text>
+        </FadeSlideView>
+      )}
+
       {punishments.length === 0 ? (
         <FadeSlideView
           delay={60}
-          style={[UI.cardElevated, { alignItems: 'center', gap: 10, paddingVertical: 32 }]}
+          style={[UI.cardElevated, { alignItems: 'center', gap: 10, paddingVertical: 34 }]}
         >
-          <CheckCircle2 size={40} color={COLORS.mint} />
+          <View style={styles.emptyIconBadge}>
+            <ShieldCheck size={34} color={COLORS.mint} />
+          </View>
           <Text style={{ color: COLORS.text, fontSize: 18, fontWeight: '900' }}>
             {t.penalties.noneTitle}
           </Text>
-          <Text style={{ color: COLORS.textMuted, fontSize: 13, textAlign: 'center' }}>
+          <Text style={{ color: COLORS.textMuted, fontSize: 13, textAlign: 'center', maxWidth: 280, lineHeight: 19 }}>
             {t.penalties.noneSub}
           </Text>
         </FadeSlideView>
@@ -106,6 +131,19 @@ export function PunishmentsScreen({ api, punishments, onRedeemLocal, onRefresh }
               <Text style={{ color: COLORS.crimson, fontWeight: '900', fontSize: 15, flex: 1 }}>
                 {formatPunishmentSummary(p.config, t)}
               </Text>
+              {p.expires_at && (() => {
+                const diffSec = Math.max(0, Math.floor((new Date(p.expires_at).getTime() - nowMs) / 1000));
+                const mins = Math.floor(diffSec / 60);
+                const secs = diffSec % 60;
+                return (
+                  <View style={styles.timerChip}>
+                    <Clock size={11} color={COLORS.amber} />
+                    <Text style={styles.timerChipTxt}>
+                      {t.penalties.timeLeftPrefix} {mins}m {String(secs).padStart(2, '0')}s
+                    </Text>
+                  </View>
+                );
+              })()}
             </View>
 
             {(p.config.type === 'app_block' || p.config.type === 'phone_lockdown') && (
@@ -132,22 +170,25 @@ export function PunishmentsScreen({ api, punishments, onRedeemLocal, onRefresh }
                   </View>
                 )}
 
-                <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={styles.tamperPill}>
+                  <ShieldCheck size={13} color={COLORS.violet} />
+                  <Text style={styles.tamperPillTxt}>{t.penalties.antiTamperBadge}</Text>
+                </View>
+
+                <View style={{ gap: 8 }}>
                   <SpringButton
-                    style={[UI.secondaryBtn, { flex: 1 }]}
+                    style={[UI.mintBtn, { width: '100%' }]}
+                    onPress={() => startRedemption(p)}
+                  >
+                    <Unlock size={16} color="#FFFFFF" />
+                    <Text style={UI.mintBtnText}>{t.penalties.startRedemption}</Text>
+                  </SpringButton>
+                  <SpringButton
+                    style={[UI.secondaryBtn, { width: '100%', paddingVertical: 10 }]}
                     onPress={() => setPreviewLock(p)}
                   >
                     <Text style={[UI.secondaryBtnText, { fontSize: 12 }]}>
                       {t.penalties.previewLock}
-                    </Text>
-                  </SpringButton>
-                  <SpringButton
-                    style={[UI.mintBtn, { flex: 1 }]}
-                    onPress={() => startRedemption(p)}
-                  >
-                    <Unlock size={15} color="#041A13" />
-                    <Text style={[UI.mintBtnText, { fontSize: 12 }]}>
-                      {t.penalties.startRedemption}
                     </Text>
                   </SpringButton>
                 </View>
@@ -156,7 +197,7 @@ export function PunishmentsScreen({ api, punishments, onRedeemLocal, onRefresh }
 
             {p.config.type === 'cold_shower_proof' && (
               <SpringButton style={UI.mintBtn} onPress={() => startRedemption(p)}>
-                <Unlock size={15} color="#041A13" />
+                <Unlock size={15} color="#FFFFFF" />
                 <Text style={UI.mintBtnText}>{t.penalties.proveColdShower}</Text>
               </SpringButton>
             )}
@@ -178,7 +219,7 @@ export function PunishmentsScreen({ api, punishments, onRedeemLocal, onRefresh }
               style={[UI.mintBtn, { width: '100%' }]}
               onPress={() => startRedemption(previewLock)}
             >
-              <Unlock size={17} color="#041A13" />
+              <Unlock size={17} color="#FFFFFF" />
               <Text style={UI.mintBtnText}>{t.penalties.startRedemption}</Text>
             </SpringButton>
           )}
@@ -249,4 +290,39 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
+  timerChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.amberSoft,
+    borderColor: 'rgba(255,181,71,0.4)',
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  timerChipTxt: { color: COLORS.amber, fontSize: 11, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  emptyIconBadge: {
+    width: 72,
+    height: 72,
+    borderRadius: 22,
+    backgroundColor: COLORS.mintSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(22, 156, 107, 0.24)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  tamperPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.primarySoft,
+    borderColor: COLORS.borderStrong,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  tamperPillTxt: { color: COLORS.primary, fontSize: 11, fontWeight: '700', flex: 1 },
 });

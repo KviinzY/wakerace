@@ -1,9 +1,11 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, Platform, StyleSheet, Text, View } from 'react-native';
-import { AlarmClock, BellOff } from 'lucide-react-native';
+import { Animated, Easing, Image, Platform, StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { BellOff, Sun } from 'lucide-react-native';
 import { COLORS, UI } from '../theme';
 import { useI18n } from '../i18n';
 import { startAlarmLoop, stopAlarmLoop } from '../lib/alarmAudio';
+import { formatMissionLabel } from '../lib/missionLabels';
 import { startAlarmRinging, stopAlarmRinging, triggerHaptic } from '../lib/nativeBlocker';
 import { SharedAlarm } from '../lib/types';
 import { FadeSlideView, SpringButton } from '../components/Motion';
@@ -17,7 +19,7 @@ interface Props {
 
 export function AlarmRingScreen({ alarm, isFallbackOrphan, onDismiss, onSilenceOnly }: Props) {
   const { t } = useI18n();
-  const pulse = useRef(new Animated.Value(1)).current;
+  const breath = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (Platform.OS === 'android') {
@@ -27,16 +29,19 @@ export function AlarmRingScreen({ alarm, isFallbackOrphan, onDismiss, onSilenceO
     }
     triggerHaptic('heavy');
 
+    // Calm, smooth sunrise horizon breathing — never harsh flickering!
     const anim = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, {
-          toValue: 1.12,
-          duration: 550,
+        Animated.timing(breath, {
+          toValue: 1,
+          duration: 1800,
+          easing: Easing.inOut(Easing.sin),
           useNativeDriver: Platform.OS !== 'web',
         }),
-        Animated.timing(pulse, {
-          toValue: 1,
-          duration: 550,
+        Animated.timing(breath, {
+          toValue: 0,
+          duration: 1800,
+          easing: Easing.inOut(Easing.sin),
           useNativeDriver: Platform.OS !== 'web',
         }),
       ])
@@ -50,7 +55,7 @@ export function AlarmRingScreen({ alarm, isFallbackOrphan, onDismiss, onSilenceO
         void stopAlarmRinging();
       }
     };
-  }, [alarm]);
+  }, [alarm, breath]);
 
   const handleDismiss = async () => {
     stopAlarmLoop();
@@ -66,74 +71,165 @@ export function AlarmRingScreen({ alarm, isFallbackOrphan, onDismiss, onSilenceO
     onSilenceOnly?.();
   };
 
+  const outerRingScale = breath.interpolate({ inputRange: [0, 1], outputRange: [1, 1.09] });
+  const outerRingOpacity = breath.interpolate({ inputRange: [0, 1], outputRange: [0.45, 0.18] });
+
   return (
-    <FadeSlideView style={styles.screen}>
-      <Text style={styles.kicker}>{t.race.ringingTitle}</Text>
-      <Text style={styles.clock}>
-        {String(alarm.hour).padStart(2, '0')}:{String(alarm.minute).padStart(2, '0')}
-      </Text>
-      <Text style={styles.title}>{alarm.title}</Text>
+    <View style={styles.root}>
+      <LinearGradient
+        colors={['#FFFBF6', '#FFEDE0', '#FFE0C9']}
+        locations={[0, 0.55, 1]}
+        style={StyleSheet.absoluteFill}
+      />
 
-      <Animated.View style={[styles.pulseCircle, { transform: [{ scale: pulse }] }]}>
-        <AlarmClock size={62} color="#FFFFFF" />
-      </Animated.View>
+      <FadeSlideView style={styles.screen}>
+        <View style={styles.kickerPill}>
+          <Sun size={14} color={COLORS.primary} />
+          <Text style={styles.kicker}>{t.race.ringingTitle}</Text>
+        </View>
 
-      <Text style={styles.sub}>
-        {isFallbackOrphan ? t.race.fallbackAlarmNotice : t.race.ringingSub}
-      </Text>
+        <Text style={styles.clock}>
+          {String(alarm.hour).padStart(2, '0')}:{String(alarm.minute).padStart(2, '0')}
+        </Text>
+        <Text style={styles.title}>{alarm.title}</Text>
 
-      <SpringButton style={[UI.mintBtn, styles.dismissBtn]} onPress={handleDismiss}>
-        <BellOff size={20} color="#041A13" />
-        <Text style={[UI.mintBtnText, { fontSize: 15 }]}>{t.race.dismissBtn}</Text>
-      </SpringButton>
+        {/* Clean warm sunrise crest — zero dark circle, zero jarring flicker */}
+        <View style={styles.emblemStage}>
+          <Animated.View
+            style={[
+              styles.warmAuraOuter,
+              { transform: [{ scale: outerRingScale }], opacity: outerRingOpacity },
+            ]}
+          />
+          <View style={styles.warmAuraInner} />
+          <View style={styles.logoCard}>
+            <Image
+              source={require('../../assets/icon.png')}
+              style={styles.logoImg}
+              resizeMode="cover"
+            />
+          </View>
+        </View>
 
-      {isFallbackOrphan && onSilenceOnly && (
-        <SpringButton
-          style={[UI.dangerBtn, { width: '100%', paddingVertical: 14 }]}
-          onPress={handleSilenceOnly}
-        >
-          <Text style={{ color: COLORS.crimson, fontWeight: '800', fontSize: 14 }}>
-            {t.race.silenceOnlyBtn}
-          </Text>
+        {alarm.missions.length > 0 && (
+          <View style={styles.missionPreviewRow}>
+            {alarm.missions.slice(0, 3).map((m) => (
+              <View key={m.id} style={styles.missionChip}>
+                <Text style={styles.missionChipTxt}>{formatMissionLabel(m.config, t)}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+
+        <Text style={styles.sub}>
+          {isFallbackOrphan ? t.race.fallbackAlarmNotice : t.race.ringingSub}
+        </Text>
+
+        <SpringButton style={[UI.primaryBtn, styles.dismissBtn]} onPress={handleDismiss}>
+          <BellOff size={20} color="#FFFFFF" />
+          <Text style={[UI.primaryBtnText, { fontSize: 15 }]}>{t.race.dismissBtn}</Text>
         </SpringButton>
-      )}
-    </FadeSlideView>
+
+        {isFallbackOrphan && onSilenceOnly && (
+          <SpringButton
+            style={[UI.secondaryBtn, { width: '100%', paddingVertical: 14 }]}
+            onPress={handleSilenceOnly}
+          >
+            <Text style={{ color: COLORS.crimson, fontWeight: '800', fontSize: 14 }}>
+              {t.race.silenceOnlyBtn}
+            </Text>
+          </SpringButton>
+        )}
+      </FadeSlideView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
   screen: {
     flex: 1,
     padding: 24,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 16,
+    gap: 14,
+  },
+  kickerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderColor: 'rgba(240, 90, 55, 0.25)',
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
   },
   kicker: {
-    color: COLORS.amber,
-    fontSize: 13,
+    color: COLORS.primary,
+    fontSize: 12,
     fontWeight: '900',
-    letterSpacing: 2,
+    letterSpacing: 1.5,
   },
   clock: {
     color: COLORS.text,
-    fontSize: 68,
+    fontSize: 72,
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
-    letterSpacing: -2,
+    letterSpacing: -2.5,
+    marginTop: 2,
   },
-  title: { color: COLORS.textMuted, fontSize: 17, fontWeight: '700' },
-  pulseCircle: {
-    width: 146,
-    height: 146,
-    borderRadius: 999,
-    backgroundColor: COLORS.primary,
-    borderWidth: 6,
-    borderColor: 'rgba(124, 92, 255, 0.35)',
+  title: { color: COLORS.textMuted, fontSize: 16, fontWeight: '700' },
+  emblemStage: {
+    width: 176,
+    height: 176,
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 20,
+    marginVertical: 12,
   },
-  sub: { color: COLORS.textMuted, fontSize: 14, textAlign: 'center', maxWidth: 300 },
-  dismissBtn: { width: '100%', paddingVertical: 18, marginTop: 12 },
+  warmAuraOuter: {
+    position: 'absolute',
+    width: 172,
+    height: 172,
+    borderRadius: 999,
+    backgroundColor: 'rgba(240, 90, 55, 0.16)',
+  },
+  warmAuraInner: {
+    position: 'absolute',
+    width: 136,
+    height: 136,
+    borderRadius: 999,
+    backgroundColor: 'rgba(245, 132, 66, 0.22)',
+  },
+  logoCard: {
+    width: 104,
+    height: 104,
+    borderRadius: 28,
+    overflow: 'hidden',
+    backgroundColor: COLORS.primary,
+    shadowColor: '#F05A37',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.30,
+    shadowRadius: 20,
+    elevation: 8,
+  },
+  logoImg: { width: '100%', height: '100%' },
+  sub: { color: COLORS.textMuted, fontSize: 14, textAlign: 'center', maxWidth: 300, lineHeight: 20 },
+  dismissBtn: { width: '100%', paddingVertical: 18, marginTop: 8 },
+  missionPreviewRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 6,
+    maxWidth: 330,
+  },
+  missionChip: {
+    backgroundColor: '#FFFFFF',
+    borderColor: COLORS.borderElevated,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  missionChipTxt: { color: COLORS.text, fontSize: 12, fontWeight: '700' },
 });
