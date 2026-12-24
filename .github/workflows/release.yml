@@ -1,0 +1,141 @@
+name: Release Android APK, Web & Rust Server
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager | head -n 1)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+          fi
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+      - name: Prebuild Android native project (with Kotlin App Blocker)
+        working-directory: mobile
+        env:
+          EXPO_PUBLIC_API_URL: ${{ vars.WAKERACE_SERVER_URL }}
+        run: npx expo prebuild --platform android --non-interactive
+      - name: Build Android Release APK
+        working-directory: mobile/android
+        env:
+          EXPO_PUBLIC_API_URL: ${{ vars.WAKERACE_SERVER_URL }}
+        run: ./gradlew assembleRelease
+      - name: Prepare Android APK asset
+        run: cp mobile/android/app/build/outputs/apk/release/app-release.apk WakeRace-Android.apk
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WakeRace-android-apk
+          path: WakeRace-Android.apk
+
+  web-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+      - name: Export Web bundle
+        working-directory: mobile
+        env:
+          EXPO_PUBLIC_API_URL: ${{ vars.WAKERACE_SERVER_URL }}
+        run: npm run build:web
+      - name: Package WakeRace-Web.zip
+        working-directory: mobile/dist
+        run: zip -qry ../../WakeRace-Web.zip .
+      - name: Upload Web bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WakeRace-web
+          path: WakeRace-Web.zip
+
+  rust-server-binaries:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            bin: target/release/wakerace-server
+            out: wakerace-server-linux-x86_64
+          - os: windows-latest
+            bin: target/release/wakerace-server.exe
+            out: wakerace-server-windows-x86_64.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build Rust server release binary
+        run: cargo build --release -p wakerace-server
+      - name: Copy release binary
+        shell: bash
+        run: cp "${{ matrix.bin }}" "${{ matrix.out }}"
+      - name: Upload server binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.out }}
+          path: ${{ matrix.out }}
+
+  publish-github-release:
+    needs: [android-apk, web-bundle, rust-server-binaries]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && (needs.android-apk.result == 'success' || needs.web-bundle.result == 'success' || needs.rust-server-binaries.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: List assets
+        run: ls -lh release-assets
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: WakeRace ${{ github.ref_name }}
+          files: release-assets/*
+          generate_release_notes: false
+          body: |
+            # WakeRace ${{ github.ref_name }} — Wake up first. Or pay the price.
+
+            Competitive multiplayer & 100% offline solo morning alarm app for **Android**, **iPhone (Free Web App + Apple Shortcuts)**, and **Web**.
+
+            ### What's Inside WakeRace
+            - **1-Click Multiplayer Parties (2–20 Players)**: Built-in 24/7 cloud server — open a lobby in 1 tap, share your 6-character code, and race friends live with auto-synced loser rules (`<5` players: Bottom 1 punished · `5+` players: Bottom 2 punished).
+            - **Friends, 1v1 Live Duels & UNO Reverse**: 1-tap shareable friend invite links, daily mandatory dares with real background phone notifications and auto-enforced deadlines, custom offers with counter-offers, head-to-head 1v1 speed duels, UNO Reverse revenge, activity feed (Hype/Roast), and weekly leaderboard.
+            - **Solo Hub (100% Offline)**: Personal morning alarms with real phone ringtones, instant **Manual Quick Challenges**, and surprise **Random Daily Drops** throughout the day.
+            - **Daily Recap, Quests & Ranks**: Automatic Day Grades (`S / A / B / C / F`), 3 daily quests, XP/Rank tiers (`Bronze → Diamond`), 10-exercise breakdown, 7-day history chart, personal records, and 8 achievement badges.
+            - **10 AI Camera Exercises + 25+ Morning Missions**: On-device MediaPipe tracking for `Push-ups`, `Chair Dips`, `Squats`, `Sit-ups`, `Jumping Jacks`, `Plank Hold`, `High Knees`, `Lunges`, `Burpees`, and `Wall Sit`, plus live object-detected photo proofs (`Made Bed`, `Brush Teeth`, `Glass of Water`), audio/sensor tasks, and brain sprints.
+            - **Real App Blocker, Full Phone Lockdown & Anti-Tamper Shield**: Block distracting apps by category (**Social**, **Video**, **AI**, **Browsers**) or lock your entire phone until the timer expires or you complete a **Redemption Task** (blocking Android Settings & Uninstall while locked).
+            - **Fresh Morning Light UI & Dual Language**: English by default with instant Serbian (`Srpski`) toggle in Settings.
+
+            ### Quick Install
+            - **Android**: Download **`WakeRace-Android.apk`** below and install in 5 seconds.
+            - **iPhone / Web**: Open **[https://kviinzy.github.io/wakerace/](https://kviinzy.github.io/wakerace/)** in Safari → Share → **Add to Home Screen**.
